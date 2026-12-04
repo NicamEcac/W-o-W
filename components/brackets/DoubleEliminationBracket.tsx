@@ -25,12 +25,9 @@ import {
   Info,
   Sliders,
   CheckCircle2,
-  Crown,
-  Clock,
 } from 'lucide-react';
 import { BracketMatch } from '@/types/bracket';
 import { useDoubleEliminationBracket } from '@/lib/tournament/bracketStore';
-import { useAdminStore } from '@/lib/admin/adminStore';
 import { BracketMatchCard } from './BracketMatchCard';
 import { GrandFinalCard } from './GrandFinalCard';
 import { BracketScoreModal } from './BracketScoreModal';
@@ -54,35 +51,9 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
     loadScenario,
   } = useDoubleEliminationBracket();
 
-  const { role, saveMatchResult, publishMatch } = useAdminStore();
-  const isAdmin = Boolean(role === 'SUPER_ADMIN' || role === 'MATCH_ADMIN');
-
   const [selectedMatch, setSelectedMatch] = useState<BracketMatch | null>(null);
   const [isScoreModalOpen, setIsScoreModalOpen] = useState<boolean>(false);
   const [showSimControls, setShowSimControls] = useState<boolean>(true);
-  const [showResetConfirmModal, setShowResetConfirmModal] = useState<boolean>(false);
-  const [resetConfirmStep, setResetConfirmStep] = useState<1 | 2>(1);
-
-  const handlePublishBracketMatch = async (matchId: string) => {
-    if (!isAdmin) return;
-    await publishMatch(matchId);
-  };
-
-  const onPublishMatch = isAdmin ? handlePublishBracketMatch : undefined;
-
-  const handleSaveResultWithNotification = (
-    matchId: string,
-    scoreA: number,
-    scoreB: number,
-    status: any,
-    isWalkover?: boolean,
-    walkoverWinnerId?: string
-  ) => {
-    updateMatchScore(matchId, scoreA, scoreB, status, isWalkover, walkoverWinnerId);
-    const winA = isWalkover ? walkoverWinnerId === selectedMatch?.teamA.teamId : scoreA > scoreB;
-    const winnerId = walkoverWinnerId || (winA ? selectedMatch?.teamA.teamId : selectedMatch?.teamB.teamId);
-    saveMatchResult(matchId, scoreA, scoreB, isWalkover, winnerId);
-  };
 
   const m1 = bracket.allMatches['UB-M1'];
   const m2 = bracket.allMatches['UB-M2'];
@@ -92,12 +63,9 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
   const m6 = bracket.allMatches['GF-M6'];
 
   const handleOpenScoreModal = (match: BracketMatch) => {
-    if (!isAdmin) return;
     setSelectedMatch(match);
     setIsScoreModalOpen(true);
   };
-
-  const openScoreModal = isAdmin ? handleOpenScoreModal : undefined;
 
   const handleCloseScoreModal = () => {
     setIsScoreModalOpen(false);
@@ -112,76 +80,95 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
   const isM5Complete = m5?.status === 'COMPLETED' || m5?.status === 'WALKOVER';
   const isM6Complete = m6?.status === 'COMPLETED' || m6?.status === 'WALKOVER';
 
-  // Check if at least one Double Elimination playoff match is published
-  const hasPublishedDoubleElim = Object.values(bracket.allMatches).some(
-    (m) => m && m.id !== 'GF-M6' && m.isPublished === true
-  );
-
   return (
     <div className={cn('w-full flex flex-col gap-6', className)}>
-      {/* Quick Test & Referee Actions (Restricted to Admins Only) */}
-      {isAdmin && (
-        <div className="w-full p-3 bg-black/70 border border-white/[0.08] border-l-2 border-l-[#E11D2E] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-[#A1A1AA]">
-            <Swords className="w-4 h-4 text-[#E63946]" />
-            <span className="uppercase tracking-wider">Playoff Admin Controls:</span>
+      {/* Top Controls & Simulation Test Bar */}
+      <div className="w-full p-4 rounded-2xl bg-[#0C0C0C] border border-white/[0.08] flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 shadow-lg">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-[#C1121F]/20 border border-[#E63946]/30 flex items-center justify-center text-[#E63946] shrink-0">
+            <Swords className="w-5 h-5" />
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Test-scenario and showcase-seed buttons removed: they wrote fake results into the live shared bracket. */}
-
-            <button
-              type="button"
-              onClick={() => {
-                setResetConfirmStep(1);
-                setShowResetConfirmModal(true);
-              }}
-              className="p-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[#A1A1AA] hover:text-white transition-all cursor-pointer"
-              title="Reset bracket back to unplayed state"
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Tournament Rule Visual Notice */}
-      <div className="w-full p-4 bg-gradient-to-r from-[#2A0609] via-[#0E0E0E] to-[#0A0A0A] border border-[#E11D2E]/40 border-l-2 border-l-[#E11D2E]">
-        <div className="flex items-start sm:items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-[#C1121F]/20 border border-[#E63946]/40 flex items-center justify-center text-[#E63946] shrink-0">
-            <Crown className="w-4 h-4" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[11px] font-mono font-black text-[#E63946] uppercase tracking-wider">
-                TOURNAMENT RULE
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-white font-display font-bold text-sm tracking-wide uppercase">
+                Whispers of War Playoff Bracket
               </span>
-              <span className="px-2 py-0.5 rounded bg-[#C1121F]/20 text-[#E63946] text-[10px] font-bold">
-                TOP SEED ADVANTAGE
+              <span className="px-2 py-0.5 rounded-full bg-[#C1121F]/20 border border-[#E63946]/40 text-[#E63946] text-[10px] font-extrabold uppercase">
+                DOUBLE ELIMINATION
               </span>
             </div>
-            <p className="text-xs sm:text-sm text-white font-bold mt-0.5">
-              The Top Seed chooses which opponent they will face before UB-01 begins.
-            </p>
-            <p className="text-[11px] text-[#A1A1AA] mt-0.5">
-              Highest Overall Points Team chooses their Upper Bracket opponent before the Double Elimination begins.
+            <p className="text-[#A1A1AA] text-xs">
+              Final Four battle for the championship. Losers from Upper Bracket receive a second chance in the Lower Bracket.
             </p>
           </div>
+        </div>
+
+        {/* Quick Test & Referee Actions */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Seed Mode Toggle */}
+          <div className="flex items-center rounded-xl bg-black/50 border border-white/[0.08] p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setSeedMode('SHOWCASE')}
+              className={cn(
+                'px-2.5 py-1 rounded-lg font-bold text-[11px] transition-all',
+                seedMode === 'SHOWCASE'
+                  ? 'bg-[#C1121F] text-white shadow-sm'
+                  : 'text-[#A1A1AA] hover:text-white'
+              )}
+              title="Crimson Shogunate, Titan Vanguard, Oblivion eSports, BADASS"
+            >
+              Prompt Showcase
+            </button>
+            <button
+              type="button"
+              onClick={() => setSeedMode('LIVE_GROUPS')}
+              className={cn(
+                'px-2.5 py-1 rounded-lg font-bold text-[11px] transition-all',
+                seedMode === 'LIVE_GROUPS'
+                  ? 'bg-[#C1121F] text-white shadow-sm'
+                  : 'text-[#A1A1AA] hover:text-white'
+              )}
+              title="Auto-synchronized from Live Group Standings leaders"
+            >
+              Live Group Leaders
+            </button>
+          </div>
+
+          {/* Test Scenario Buttons */}
+          <button
+            type="button"
+            onClick={() => loadScenario('PROMPT_EXAMPLE')}
+            className="px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-semibold text-[#E4E4E7] hover:text-white transition-all inline-flex items-center gap-1.5"
+            title="Sets Match 1: Crimson Shogunate beats BADASS 2-0 with loser drop"
+          >
+            <Flame className="w-3.5 h-3.5 text-[#E63946]" />
+            <span>Test 2-0 Drop</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => loadScenario('FULL_TOURNAMENT')}
+            className="px-3 py-1.5 rounded-xl bg-[#C1121F]/20 hover:bg-[#C1121F]/30 border border-[#C1121F]/40 text-xs font-bold text-white transition-all inline-flex items-center gap-1.5"
+            title="Simulates all matches through Grand Final"
+          >
+            <Trophy className="w-3.5 h-3.5 text-amber-400" />
+            <span>Simulate All</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={resetBracket}
+            className="p-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[#A1A1AA] hover:text-white transition-all"
+            title="Reset bracket back to unplayed state"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
       {/* Main Bracket Canvas with Horizontal Scroll Container */}
-      {!isAdmin && !hasPublishedDoubleElim ? (
-        <div className="w-full p-12 rounded-2xl bg-[#090909] border border-white/[0.08] text-center flex flex-col items-center justify-center gap-3">
-          <Clock className="w-10 h-10 text-amber-400/80 mb-1" />
-          <h3 className="font-impact text-3xl uppercase tracking-wide text-white">
-            Double Elimination Playoff Bracket Awaiting Publication
-          </h3>
-          <p className="text-xs text-[#A1A1AA] max-w-lg leading-relaxed">
-            Double elimination fixtures (UB-01 to UB Final, LB-01 to Lower Final) have not been published yet. Pairings and official broadcast schedule will appear here once the Top Seed Choice is completed and tournament officials publish the matches.
-          </p>
-        </div>
-      ) : (
-      <div className="relative w-full bg-[#060606] bg-tech-grid border border-white/[0.08] p-4 sm:p-7 overflow-x-auto">
+      <div className="w-full rounded-2xl bg-[#070707] border border-white/[0.08] p-4 sm:p-7 overflow-x-auto shadow-[0_15px_50px_rgba(0,0,0,0.8)]">
         {/* Enforce min-width so bracket cards remain perfectly proportioned and never cramp */}
         <div className="min-w-[1080px] flex flex-col gap-10">
 
@@ -192,8 +179,8 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
             {/* Section Header & Round Labels */}
             <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
               <div className="flex items-center gap-2">
-                <span className="w-2 h-7 bg-[#E11D2E] skew-x-[-14deg]" />
-                <h3 className="font-impact text-3xl sm:text-4xl tracking-wide text-white uppercase leading-none">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#E63946] shadow-[0_0_8px_rgba(230,57,70,0.8)]" />
+                <h3 className="font-display text-sm sm:text-base font-black tracking-widest text-white uppercase">
                   UPPER BRACKET
                 </h3>
               </div>
@@ -204,12 +191,12 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
 
             {/* Upper Bracket Columns Flow */}
             <div className="flex items-center gap-4 py-2">
-              {/* Column 1: Upper Bracket Opening (UB-01 & UB-02) */}
+              {/* Column 1: Round 1 (Semifinals) */}
               <div className="flex flex-col gap-8 w-[285px] shrink-0">
                 {/* Round Label */}
-                <div className="text-left pb-2 border-b border-white/[0.08]">
-                  <span className="font-tech text-[11px] font-bold tracking-[0.24em] uppercase text-[#E63946] block">
-                    UPPER BRACKET (UB-01 & UB-02)
+                <div className="text-center pb-2 border-b border-white/[0.06]">
+                  <span className="text-[11px] font-black tracking-wider uppercase text-white block">
+                    ROUND 1 • SEMIFINALS
                   </span>
                   <span className="text-[10px] text-[#71717A]">
                     OCT 01, 2026 • BO3
@@ -219,19 +206,17 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
                 {/* Match 01 */}
                 <BracketMatchCard
                   match={m1}
-                  onOpenScoreModal={openScoreModal}
-                  onPublishMatch={onPublishMatch}
+                  onOpenScoreModal={handleOpenScoreModal}
                 />
 
                 {/* Match 02 */}
                 <BracketMatchCard
                   match={m2}
-                  onOpenScoreModal={openScoreModal}
-                  onPublishMatch={onPublishMatch}
+                  onOpenScoreModal={handleOpenScoreModal}
                 />
               </div>
 
-              {/* Fork Connector Bridge between Upper Opening and Upper Final */}
+              {/* Fork Connector Bridge between Semis and Upper Final */}
               <ForkBridge
                 isTopActive={isM1Complete}
                 isBottomActive={isM2Complete}
@@ -241,9 +226,9 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
 
               {/* Column 2: Upper Final */}
               <div className="flex flex-col gap-4 w-[285px] shrink-0 my-auto">
-                <div className="text-left pb-2 border-b border-white/[0.08]">
-                  <span className="font-tech text-[11px] font-bold tracking-[0.24em] uppercase text-[#E63946] block">
-                    UB FINAL
+                <div className="text-center pb-2 border-b border-white/[0.06]">
+                  <span className="text-[11px] font-black tracking-wider uppercase text-white block">
+                    UPPER FINAL
                   </span>
                   <span className="text-[10px] text-[#71717A]">
                     OCT 02, 2026 • BO3
@@ -252,8 +237,7 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
 
                 <BracketMatchCard
                   match={m3}
-                  onOpenScoreModal={openScoreModal}
-                  onPublishMatch={onPublishMatch}
+                  onOpenScoreModal={handleOpenScoreModal}
                 />
 
                 <div className="p-2.5 rounded-lg bg-black/40 border border-white/[0.04] text-center">
@@ -301,7 +285,7 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
               <div className="w-full border-t border-white/[0.08]" />
             </div>
             <div className="relative flex justify-center">
-              <span className="bg-[#060606] px-4 font-tech text-[11px] font-bold uppercase tracking-[0.28em] text-[#A1A1AA] flex items-center gap-2">
+              <span className="bg-[#070707] px-4 text-xs font-bold uppercase tracking-[0.2em] text-[#71717A] flex items-center gap-2">
                 <DropDownBridge isActive={isM1Complete || isM2Complete} />
               </span>
             </div>
@@ -313,8 +297,8 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
           <div className="flex flex-col gap-4">
             <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
               <div className="flex items-center gap-2">
-                <span className="w-2 h-7 bg-amber-400 skew-x-[-14deg]" />
-                <h3 className="font-impact text-3xl sm:text-4xl tracking-wide text-white uppercase leading-none">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)]" />
+                <h3 className="font-display text-sm sm:text-base font-black tracking-widest text-white uppercase">
                   LOWER BRACKET
                 </h3>
               </div>
@@ -325,11 +309,11 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
 
             {/* Lower Bracket Columns Flow */}
             <div className="flex items-center gap-4 py-2">
-              {/* Column 1: Lower Bracket Opening (LB-01) */}
+              {/* Column 1: Lower Round 1 (Lower Semifinal) */}
               <div className="flex flex-col gap-4 w-[285px] shrink-0">
-                <div className="text-left pb-2 border-b border-white/[0.08]">
-                  <span className="font-tech text-[11px] font-bold tracking-[0.24em] uppercase text-[#E63946] block">
-                    LOWER BRACKET • LB-01
+                <div className="text-center pb-2 border-b border-white/[0.06]">
+                  <span className="text-[11px] font-black tracking-wider uppercase text-white block">
+                    LOWER ROUND 1
                   </span>
                   <span className="text-[10px] text-[#71717A]">
                     OCT 02, 2026 • BO3 • LOSER 4TH PLACE
@@ -338,12 +322,11 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
 
                 <BracketMatchCard
                   match={m4}
-                  onOpenScoreModal={openScoreModal}
-                  onPublishMatch={onPublishMatch}
+                  onOpenScoreModal={handleOpenScoreModal}
                 />
 
                 <div className="p-2 rounded bg-black/40 border border-white/[0.04] text-center text-[10px] text-[#71717A]">
-                  Loser of UB-01 vs Loser of UB-02
+                  Loser of Match 01 vs Loser of Match 02
                 </div>
               </div>
 
@@ -355,9 +338,9 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
 
               {/* Column 2: Lower Final */}
               <div className="flex flex-col gap-4 w-[285px] shrink-0">
-                <div className="text-left pb-2 border-b border-white/[0.08]">
-                  <span className="font-tech text-[11px] font-bold tracking-[0.24em] uppercase text-[#E63946] block">
-                    LB FINAL
+                <div className="text-center pb-2 border-b border-white/[0.06]">
+                  <span className="text-[11px] font-black tracking-wider uppercase text-white block">
+                    LOWER FINAL
                   </span>
                   <span className="text-[10px] text-[#71717A]">
                     OCT 03, 2026 • BO3 • LOSER 3RD PLACE
@@ -366,8 +349,7 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
 
                 <BracketMatchCard
                   match={m5}
-                  onOpenScoreModal={openScoreModal}
-                  onPublishMatch={onPublishMatch}
+                  onOpenScoreModal={handleOpenScoreModal}
                 />
 
                 <div className="p-2.5 rounded-lg bg-black/40 border border-white/[0.04] text-center">
@@ -423,8 +405,7 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
             <GrandFinalCard
               match={m6}
               champion={bracket.champion}
-              onOpenScoreModal={openScoreModal}
-              onPublishMatch={onPublishMatch}
+              onOpenScoreModal={handleOpenScoreModal}
             />
           </div>
 
@@ -500,82 +481,15 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
 
         </div>
       </div>
-      )}
 
-      {/* Official Referee Modal - Only accessible to administrators */}
-      {isAdmin && selectedMatch && (
-        <BracketScoreModal
-          match={selectedMatch}
-          isOpen={isScoreModalOpen}
-          onClose={handleCloseScoreModal}
-          onSaveResult={handleSaveResultWithNotification}
-          onSaveSchedule={updateMatchSchedule}
-        />
-      )}
-
-      {/* =========================================================================
-          RESET BRACKET CONFIRMATION MODAL (Asks Twice)
-          ========================================================================= */}
-      {isAdmin && showResetConfirmModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-[#0E0E0E] border border-red-500/40 rounded-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 shadow-[0_10px_40px_rgba(0,0,0,0.8)]">
-            <div className="flex items-center gap-3 border-b border-white/[0.08] pb-3">
-              <div className="w-9 h-9 rounded-xl bg-red-500/20 text-red-400 border border-red-500/40 flex items-center justify-center">
-                <RotateCcw className="w-4 h-4 text-red-400" />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-white uppercase font-display">
-                  {resetConfirmStep === 1 ? 'Reset Double Elimination Bracket?' : 'Final Confirmation: Reset Bracket'}
-                </h3>
-                <span className="text-[10px] text-[#A1A1AA]">
-                  Step {resetConfirmStep} of 2 confirmation
-                </span>
-              </div>
-            </div>
-
-            <p className="text-xs text-[#A1A1AA] leading-relaxed">
-              {resetConfirmStep === 1
-                ? 'Are you sure you want to reset the entire Double Elimination playoff bracket? All match results from UB-01 through Grand Final will be cleared back to unplayed defaults.'
-                : 'FINAL WARNING: Are you ABSOLUTELY sure? All playoff match scores and champion crowning will be erased. Click Yes, Reset Bracket to proceed.'}
-            </p>
-
-            <div className="pt-3 border-t border-white/[0.08] flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowResetConfirmModal(false);
-                  setResetConfirmStep(1);
-                }}
-                className="px-3.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-semibold text-[#A1A1AA] hover:text-white transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-
-              {resetConfirmStep === 1 ? (
-                <button
-                  type="button"
-                  onClick={() => setResetConfirmStep(2)}
-                  className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase tracking-wider transition-all cursor-pointer"
-                >
-                  Continue to Step 2
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetBracket();
-                    setShowResetConfirmModal(false);
-                    setResetConfirmStep(1);
-                  }}
-                  className="px-4 py-2 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-black uppercase tracking-wider shadow-[0_0_15px_rgba(220,38,38,0.7)] transition-all animate-pulse cursor-pointer"
-                >
-                  Yes, Reset Bracket Now
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Official Referee Modal */}
+      <BracketScoreModal
+        match={selectedMatch}
+        isOpen={isScoreModalOpen}
+        onClose={handleCloseScoreModal}
+        onSaveResult={updateMatchScore}
+        onSaveSchedule={updateMatchSchedule}
+      />
     </div>
   );
 };

@@ -10,8 +10,7 @@ export type NavigationItemKey =
   | 'STANDINGS'
   | 'RULES'
   | 'REGISTER'
-  | 'ADMIN'
-  | 'TEAMS';
+  | 'ADMIN';
 
 export interface NavigationItem {
   id: string;
@@ -29,40 +28,14 @@ export type TournamentStatus =
   | 'IN_PROGRESS'
   | 'COMPLETED';
 
-export type TournamentStage =
-  | 'GROUP_STAGE'
-  | 'KNOCKOUT_STAGE'
-  | 'DOUBLE_ELIMINATION'
-  | 'GRAND_FINALS'
-  | 'QUARTER_FINALS'
-  | 'SEMI_FINALS'
-  | 'FINAL_FOUR';
-
-export type MatchFormat = 'BO1' | 'BO3' | 'BO5';
-
 export type MatchStatus =
-  | 'DRAFT'
-  | 'PUBLISHED'
+  | 'UPCOMING'
   | 'LIVE'
   | 'COMPLETED'
-  | 'ARCHIVED'
-  | 'UPCOMING'
-  | 'SCHEDULED'
   | 'POSTPONED'
   | 'WALKOVER'
+  | 'SCHEDULED'
   | 'CANCELLED';
-
-/** Helper to determine if a match has finished and has valid final scores */
-export function isMatchCompleted(status: MatchStatus | string): boolean {
-  return status === 'COMPLETED' || status === 'WALKOVER';
-}
-
-/** Helper to determine if a match is publicly visible on the schedule */
-export function isMatchPublic(status: MatchStatus | string, isPublished?: boolean): boolean {
-  if (status === 'DRAFT') return false;
-  if (isPublished === false) return false;
-  return true;
-}
 
 export interface GameScore {
   gameNumber: 1 | 2 | 3;
@@ -76,14 +49,12 @@ export interface TournamentMatch {
   id: string;
   matchNumber: number;
   formattedMatchNumber: string; // e.g. "MATCH 01"
-  stage: TournamentStage;
-  stageLabel: string; // e.g. "Group A" or "Knockout KN-01"
+  stage: 'GROUP_STAGE' | 'QUARTER_FINALS' | 'SEMI_FINALS' | 'FINAL_FOUR' | 'GRAND_FINALS';
+  stageLabel: string; // e.g. "Group A" or "Quarterfinal 1"
   group?: 'A' | 'B' | 'C' | 'D';
   date: string; // ISO date string or formatted date "2026-09-20"
   displayDate: string; // "SEPTEMBER 20"
   time: string; // "19:00"
-  venue?: string; // e.g. "Infinity Esports Arena"
-  isPublished?: boolean;
   teamA: {
     id: string;
     name: string;
@@ -98,11 +69,10 @@ export interface TournamentMatch {
     logoUrl?: string;
     initials: string;
   };
-  seriesScoreA: number; // 0, 1, 2, 3
-  seriesScoreB: number; // 0, 1, 2, 3
-  format: MatchFormat;
+  seriesScoreA: number; // 0, 1, 2
+  seriesScoreB: number; // 0, 1, 2
+  format: 'BO3';
   status: MatchStatus;
-  isTiebreaker?: boolean;
   isWalkover?: boolean;
   walkoverWinnerId?: string;
   games: GameScore[];
@@ -112,28 +82,6 @@ export interface TournamentMatch {
   loserId?: string;
   streamUrl?: string;
   notes?: string;
-}
-
-export interface CombinedStanding {
-  rank: number;
-  teamId: string;
-  teamName: string;
-  teamTag: string;
-  logoUrl?: string;
-  initials: string;
-  group?: 'A' | 'B' | 'C' | 'D';
-  played: number;
-  wins: number;
-  losses: number;
-  ties: number;
-  points: number;
-  gameWins: number;
-  gameLosses: number;
-  gameDifferential: number;
-  kills: number;
-  isQualifiedKnockouts: boolean;
-  tieBreakReason?: string;
-  randomDrawAudit?: string;
 }
 
 export interface GroupStanding {
@@ -159,7 +107,7 @@ export interface GroupStanding {
 
 export interface KnockoutMatchPairing {
   id: string;
-  matchCode: 'KN-01' | 'KN-02' | 'KN-03' | 'KN-04' | 'KN-05' | 'KN-06' | 'GF' | string;
+  matchCode: 'QF1' | 'QF2' | 'QF3' | 'QF4' | 'SF1' | 'SF2' | 'GF';
   title: string;
   stageName: string;
   teamASeedText: string;
@@ -259,31 +207,6 @@ export type StatusBadgeVariant =
   | 'pending'
   | 'neutral';
 
-export type MLBBLaneRole =
-  | 'Gold Lane'
-  | 'EXP Lane'
-  | 'Mid Lane'
-  | 'Roamer'
-  | 'Jungler'
-  | 'Substitute';
-
-export const MLBB_MAIN_ROLES: MLBBLaneRole[] = [
-  'Gold Lane',
-  'EXP Lane',
-  'Mid Lane',
-  'Roamer',
-  'Jungler',
-];
-
-export const MLBB_ALL_ROLES: MLBBLaneRole[] = [
-  'Gold Lane',
-  'EXP Lane',
-  'Mid Lane',
-  'Roamer',
-  'Jungler',
-  'Substitute',
-];
-
 /**
  * Whispers of War — Team Registration System Types (Part 3)
  */
@@ -291,7 +214,6 @@ export interface RegistrationPlayerInput {
   realName: string;
   ign: string;
   mlbbId: string;
-  lane?: MLBBLaneRole | string;
   photoBase64?: string;
   photoFileName?: string;
   photoMimeType?: string;
@@ -323,9 +245,7 @@ export interface RegistrationResult {
 
 export interface TournamentCapacity {
   limit: number;
-  approvedCount: number;
   registeredCount: number;
-  totalSubmissionsCount?: number;
   isFull: boolean;
   remainingSlots: number;
 }

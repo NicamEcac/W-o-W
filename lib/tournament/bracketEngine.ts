@@ -13,40 +13,44 @@ import {
 
 export const INITIAL_FINAL_FOUR_SEEDS: BracketTeamSlot[] = [
   {
-    teamId: '',
-    name: 'TBD (Group A Winner)',
-    tag: 'TBD',
-    initials: 'TBD',
+    teamId: 'team-cs',
+    name: 'Crimson Shogunate',
+    tag: 'CS',
+    initials: 'CS',
     seedText: 'Seed #1 • Group A Winner',
     sourcePlaceholder: 'Group A #1',
-    isDetermined: false,
+    isDetermined: true,
+    logoUrl: 'https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?w=120&auto=format&fit=crop&q=80',
   },
   {
-    teamId: '',
-    name: 'TBD (Group B Winner)',
-    tag: 'TBD',
-    initials: 'TBD',
+    teamId: 'team-tvg',
+    name: 'Titan Vanguard',
+    tag: 'TVG',
+    initials: 'TVG',
     seedText: 'Seed #2 • Group B Winner',
     sourcePlaceholder: 'Group B #1',
-    isDetermined: false,
+    isDetermined: true,
+    logoUrl: 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=120&auto=format&fit=crop&q=80',
   },
   {
-    teamId: '',
-    name: 'TBD (Group C Winner)',
-    tag: 'TBD',
-    initials: 'TBD',
+    teamId: 'team-obl',
+    name: 'Oblivion eSports',
+    tag: 'OBL',
+    initials: 'OBL',
     seedText: 'Seed #3 • Group C Winner',
     sourcePlaceholder: 'Group C #1',
-    isDetermined: false,
+    isDetermined: true,
+    logoUrl: 'https://images.unsplash.com/photo-1563089145-599997674d42?w=120&auto=format&fit=crop&q=80',
   },
   {
-    teamId: '',
-    name: 'TBD (Group D Winner)',
-    tag: 'TBD',
-    initials: 'TBD',
+    teamId: 'team-bad',
+    name: 'BADASS',
+    tag: 'BAD',
+    initials: 'BAD',
     seedText: 'Seed #4 • Group D Winner',
     sourcePlaceholder: 'Group D #1',
-    isDetermined: false,
+    isDetermined: true,
+    logoUrl: 'https://images.unsplash.com/photo-1511512578047-dfb367046420?w=120&auto=format&fit=crop&q=80',
   },
 ];
 
@@ -65,9 +69,9 @@ export function createDefaultBracketMatches(
     'UB-M1': {
       id: 'UB-M1',
       matchNumber: 1,
-      formattedMatchNumber: 'UB-01',
-      roundId: 'UB_01',
-      roundName: 'UPPER BRACKET — UB-01',
+      formattedMatchNumber: 'MATCH 01',
+      roundId: 'UB_SEMIS',
+      roundName: 'UPPER BRACKET — SEMIFINAL 1',
       bracketType: 'UPPER',
       teamA: { ...seed1 },
       teamB: { ...seed4 },
@@ -75,7 +79,6 @@ export function createDefaultBracketMatches(
       scoreB: 0,
       format: 'BO3',
       status: 'UPCOMING',
-      isPublished: false,
       nextWinnerMatch: 'UB-M3',
       nextLoserMatch: 'LB-M4',
       progression: {
@@ -92,9 +95,9 @@ export function createDefaultBracketMatches(
     'UB-M2': {
       id: 'UB-M2',
       matchNumber: 2,
-      formattedMatchNumber: 'UB-02',
-      roundId: 'UB_02',
-      roundName: 'UPPER BRACKET — UB-02',
+      formattedMatchNumber: 'MATCH 02',
+      roundId: 'UB_SEMIS',
+      roundName: 'UPPER BRACKET — SEMIFINAL 2',
       bracketType: 'UPPER',
       teamA: { ...seed2 },
       teamB: { ...seed3 },
@@ -102,7 +105,6 @@ export function createDefaultBracketMatches(
       scoreB: 0,
       format: 'BO3',
       status: 'UPCOMING',
-      isPublished: false,
       nextWinnerMatch: 'UB-M3',
       nextLoserMatch: 'LB-M4',
       progression: {
@@ -119,25 +121,24 @@ export function createDefaultBracketMatches(
     'UB-M3': {
       id: 'UB-M3',
       matchNumber: 3,
-      formattedMatchNumber: 'UB FINAL',
+      formattedMatchNumber: 'MATCH 03',
       roundId: 'UB_FINAL',
-      roundName: 'UPPER BRACKET — UB FINAL',
+      roundName: 'UPPER BRACKET — FINAL',
       bracketType: 'UPPER',
       teamA: {
-        name: 'Winner of UB-01',
-        sourcePlaceholder: 'Winner of UB-01',
+        name: 'Winner of MATCH 01',
+        sourcePlaceholder: 'Winner of MATCH 01',
         isDetermined: false,
       },
       teamB: {
-        name: 'Winner of UB-02',
-        sourcePlaceholder: 'Winner of UB-02',
+        name: 'Winner of MATCH 02',
+        sourcePlaceholder: 'Winner of MATCH 02',
         isDetermined: false,
       },
       scoreA: 0,
       scoreB: 0,
       format: 'BO3',
       status: 'UPCOMING',
-      isPublished: false,
       nextWinnerMatch: 'GF-M6',
       nextLoserMatch: 'LB-M5',
       progression: {
@@ -154,25 +155,24 @@ export function createDefaultBracketMatches(
     'LB-M4': {
       id: 'LB-M4',
       matchNumber: 4,
-      formattedMatchNumber: 'LB-01',
-      roundId: 'LB_01',
-      roundName: 'LOWER BRACKET — LB-01',
+      formattedMatchNumber: 'MATCH 04',
+      roundId: 'LB_ROUND1',
+      roundName: 'LOWER BRACKET — ROUND 1',
       bracketType: 'LOWER',
       teamA: {
-        name: 'Loser of UB-01',
-        sourcePlaceholder: 'Loser of UB-01',
+        name: 'Loser of MATCH 01',
+        sourcePlaceholder: 'Loser of MATCH 01',
         isDetermined: false,
       },
       teamB: {
-        name: 'Loser of UB-02',
-        sourcePlaceholder: 'Loser of UB-02',
+        name: 'Loser of MATCH 02',
+        sourcePlaceholder: 'Loser of MATCH 02',
         isDetermined: false,
       },
       scoreA: 0,
       scoreB: 0,
       format: 'BO3',
       status: 'UPCOMING',
-      isPublished: false,
       nextWinnerMatch: 'LB-M5',
       progression: {
         nextWinnerMatchId: 'LB-M5',
@@ -188,25 +188,24 @@ export function createDefaultBracketMatches(
     'LB-M5': {
       id: 'LB-M5',
       matchNumber: 5,
-      formattedMatchNumber: 'LB FINAL',
+      formattedMatchNumber: 'MATCH 05',
       roundId: 'LB_FINAL',
-      roundName: 'LOWER BRACKET — LB FINAL',
+      roundName: 'LOWER BRACKET — FINAL',
       bracketType: 'LOWER',
       teamA: {
-        name: 'Loser of UB Final',
-        sourcePlaceholder: 'Loser of UB Final',
+        name: 'Loser of MATCH 03',
+        sourcePlaceholder: 'Loser of MATCH 03',
         isDetermined: false,
       },
       teamB: {
-        name: 'Winner of LB-01',
-        sourcePlaceholder: 'Winner of LB-01',
+        name: 'Winner of MATCH 04',
+        sourcePlaceholder: 'Winner of MATCH 04',
         isDetermined: false,
       },
       scoreA: 0,
       scoreB: 0,
       format: 'BO3',
       status: 'UPCOMING',
-      isPublished: false,
       nextWinnerMatch: 'GF-M6',
       progression: {
         nextWinnerMatchId: 'GF-M6',
@@ -222,25 +221,24 @@ export function createDefaultBracketMatches(
     'GF-M6': {
       id: 'GF-M6',
       matchNumber: 6,
-      formattedMatchNumber: 'GRAND FINAL',
+      formattedMatchNumber: 'MATCH 06',
       roundId: 'GRAND_FINAL',
       roundName: 'GRAND FINAL',
       bracketType: 'GRAND_FINAL',
       teamA: {
         name: 'Upper Bracket Champion',
-        sourcePlaceholder: 'Winner of UB Final',
+        sourcePlaceholder: 'Winner of MATCH 03',
         isDetermined: false,
       },
       teamB: {
         name: 'Lower Bracket Champion',
-        sourcePlaceholder: 'Winner of LB Final',
+        sourcePlaceholder: 'Winner of MATCH 05',
         isDetermined: false,
       },
       scoreA: 0,
       scoreB: 0,
-      format: 'BO5',
+      format: 'BO3',
       status: 'UPCOMING',
-      isPublished: false,
       progression: {
         loserEliminated: false,
         eliminationRank: '2nd Place (Silver)',
@@ -265,11 +263,6 @@ export function resolveMatchResult(match: BracketMatch): {
     return { isComplete: false };
   }
 
-  // If teams are not determined yet, cannot complete
-  if (!match.teamA?.isDetermined || !match.teamB?.isDetermined) {
-    return { isComplete: false };
-  }
-
   // Walkover
   if (match.status === 'WALKOVER' || match.isWalkover) {
     const isTeamAWinner = match.walkoverWinnerId === match.teamA.teamId || match.scoreA > match.scoreB;
@@ -278,9 +271,8 @@ export function resolveMatchResult(match: BracketMatch): {
     return { winner, loser, isComplete: true };
   }
 
-  // Normal BO3 (2 wins) or BO5 (3 wins)
-  const winThreshold = match.format === 'BO5' ? 3 : 2;
-  if (match.scoreA >= winThreshold && match.scoreA > match.scoreB) {
+  // Normal BO3 (e.g. 2-0 or 2-1)
+  if (match.scoreA >= 2 && match.scoreA > match.scoreB) {
     return {
       winner: { ...match.teamA, isWinner: true, isEliminated: false },
       loser: { ...match.teamB, isWinner: false, isEliminated: true },
@@ -288,7 +280,7 @@ export function resolveMatchResult(match: BracketMatch): {
     };
   }
 
-  if (match.scoreB >= winThreshold && match.scoreB > match.scoreA) {
+  if (match.scoreB >= 2 && match.scoreB > match.scoreA) {
     return {
       winner: { ...match.teamB, isWinner: true, isEliminated: false },
       loser: { ...match.teamA, isWinner: false, isEliminated: true },
@@ -309,34 +301,15 @@ export function computeDoubleEliminationBracket(
 ): DoubleEliminationBracket {
   const matches: Record<string, BracketMatch> = JSON.parse(JSON.stringify(rawMatches));
 
-  // Explicitly guarantee isPublished is strictly preserved for every match
-  for (const k of Object.keys(matches)) {
-    if (rawMatches[k]?.isPublished !== undefined) {
-      matches[k].isPublished = Boolean(rawMatches[k].isPublished);
-    }
-  }
-
-  // Explicitly guarantee isPublished is strictly preserved for every match
-  for (const k of Object.keys(matches)) {
-    if (rawMatches[k]?.isPublished !== undefined) {
-      matches[k].isPublished = Boolean(rawMatches[k].isPublished);
-    }
-  }
-
   // 1. Ensure initial seeds for Match 1 & Match 2
   if (seeds.length >= 4) {
-    const isDetermined0 = Boolean(seeds[0].isDetermined && seeds[0].teamId);
-    const isDetermined1 = Boolean(seeds[1].isDetermined && seeds[1].teamId);
-    const isDetermined2 = Boolean(seeds[2].isDetermined && seeds[2].teamId);
-    const isDetermined3 = Boolean(seeds[3].isDetermined && seeds[3].teamId);
-
-    matches['UB-M1'].teamA = { ...seeds[0], isDetermined: isDetermined0 };
-    matches['UB-M1'].teamB = { ...seeds[3], isDetermined: isDetermined3 };
-    matches['UB-M2'].teamA = { ...seeds[1], isDetermined: isDetermined1 };
-    matches['UB-M2'].teamB = { ...seeds[2], isDetermined: isDetermined2 };
+    matches['UB-M1'].teamA = { ...seeds[0], isDetermined: true };
+    matches['UB-M1'].teamB = { ...seeds[3], isDetermined: true };
+    matches['UB-M2'].teamA = { ...seeds[1], isDetermined: true };
+    matches['UB-M2'].teamB = { ...seeds[2], isDetermined: true };
   }
 
-  // 2. Process Upper Bracket Opening (UB-01 & UB-02)
+  // 2. Process Upper Semifinals (M1 & M2)
   const res1 = resolveMatchResult(matches['UB-M1']);
   if (res1.isComplete && res1.winner && res1.loser) {
     matches['UB-M1'].winner = res1.winner;
@@ -482,9 +455,9 @@ export function computeDoubleEliminationBracket(
   // Group into structured rounds
   const upperRounds: BracketRound[] = [
     {
-      id: 'UB_STAGE1',
+      id: 'UB_SEMIS',
       name: 'UPPER BRACKET — ROUND 1',
-      subtitle: 'UB-01 & UB-02 (BO3)',
+      subtitle: 'SEMIFINALS (BO3)',
       bracketType: 'UPPER',
       order: 1,
       matches: [matches['UB-M1'], matches['UB-M2']],
@@ -492,7 +465,7 @@ export function computeDoubleEliminationBracket(
     {
       id: 'UB_FINAL',
       name: 'UPPER BRACKET — FINAL',
-      subtitle: 'UB FINAL • WINNER ADVANCES TO GRAND FINAL (BO3)',
+      subtitle: 'WINNER ADVANCES TO GRAND FINAL (BO3)',
       bracketType: 'UPPER',
       order: 2,
       matches: [matches['UB-M3']],
@@ -501,9 +474,9 @@ export function computeDoubleEliminationBracket(
 
   const lowerRounds: BracketRound[] = [
     {
-      id: 'LB_STAGE1',
+      id: 'LB_ROUND1',
       name: 'LOWER BRACKET — ROUND 1',
-      subtitle: 'LB-01 • LOSER ELIMINATED (BO3)',
+      subtitle: 'LOWER SEMIFINAL • LOSER ELIMINATED (BO3)',
       bracketType: 'LOWER',
       order: 1,
       matches: [matches['LB-M4']],
@@ -511,7 +484,7 @@ export function computeDoubleEliminationBracket(
     {
       id: 'LB_FINAL',
       name: 'LOWER BRACKET — FINAL',
-      subtitle: 'LB FINAL • WINNER ADVANCES TO GRAND FINAL (BO3)',
+      subtitle: 'WINNER ADVANCES TO GRAND FINAL (BO3)',
       bracketType: 'LOWER',
       order: 2,
       matches: [matches['LB-M5']],
@@ -521,7 +494,7 @@ export function computeDoubleEliminationBracket(
   const grandFinalRound: BracketRound = {
     id: 'GRAND_FINAL',
     name: 'GRAND FINAL',
-    subtitle: 'CHAMPIONSHIP SERIES (BO5)',
+    subtitle: 'CHAMPIONSHIP SERIES (BO3)',
     bracketType: 'GRAND_FINAL',
     order: 3,
     matches: [matches['GF-M6']],

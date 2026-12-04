@@ -46,54 +46,54 @@ export const ForkBridge: React.FC<ForkBridgeProps> = ({
         {/* Top Input to Center */}
         <path
           d={`M 0 ${topY} H ${midX} V ${midY}`}
-          stroke="rgba(255, 255, 255, 0.14)"
+          stroke="rgba(255, 255, 255, 0.1)"
           strokeWidth="2"
-          strokeLinecap="square"
-          strokeLinejoin="miter"
+          strokeLinecap="round"
+          strokeLinejoin="round"
         />
         {/* Bottom Input to Center */}
         <path
           d={`M 0 ${bottomY} H ${midX} V ${midY}`}
-          stroke="rgba(255, 255, 255, 0.14)"
+          stroke="rgba(255, 255, 255, 0.1)"
           strokeWidth="2"
-          strokeLinecap="square"
-          strokeLinejoin="miter"
+          strokeLinecap="round"
+          strokeLinejoin="round"
         />
         {/* Center to Output */}
         <path
           d={`M ${midX} ${midY} H ${width}`}
-          stroke="rgba(255, 255, 255, 0.14)"
+          stroke="rgba(255, 255, 255, 0.1)"
           strokeWidth="2"
-          strokeLinecap="square"
+          strokeLinecap="round"
         />
 
         {/* Active Crimson Illuminated Paths */}
         {isTopActive && (
           <path
             d={`M 0 ${topY} H ${midX} V ${midY}`}
-            stroke="#E11D2E"
+            stroke="#E63946"
             strokeWidth="2.5"
-            strokeLinecap="square"
-            strokeLinejoin="miter"
+            strokeLinecap="round"
+            strokeLinejoin="round"
             className="filter drop-shadow-[0_0_8px_rgba(230,57,70,0.8)]"
           />
         )}
         {isBottomActive && (
           <path
             d={`M 0 ${bottomY} H ${midX} V ${midY}`}
-            stroke="#E11D2E"
+            stroke="#E63946"
             strokeWidth="2.5"
-            strokeLinecap="square"
-            strokeLinejoin="miter"
+            strokeLinecap="round"
+            strokeLinejoin="round"
             className="filter drop-shadow-[0_0_8px_rgba(230,57,70,0.8)]"
           />
         )}
         {isOutputActive && (
           <path
             d={`M ${midX} ${midY} H ${width}`}
-            stroke="#E11D2E"
+            stroke="#E63946"
             strokeWidth="2.5"
-            strokeLinecap="square"
+            strokeLinecap="round"
             className="filter drop-shadow-[0_0_8px_rgba(230,57,70,0.8)]"
           />
         )}
@@ -144,7 +144,7 @@ export const StraightBridge: React.FC<StraightBridgeProps> = ({
           d={`M 0 8 H ${width}`}
           stroke={isActive ? '#E63946' : 'rgba(255, 255, 255, 0.12)'}
           strokeWidth={isActive ? '2.5' : '2'}
-          strokeLinecap="square"
+          strokeLinecap="round"
           className={isActive ? 'filter drop-shadow-[0_0_8px_rgba(230,57,70,0.8)]' : ''}
         />
         {isActive && (
@@ -183,7 +183,7 @@ export const DropDownBridge: React.FC<DropDownBridgeProps> = ({
       />
       <span
         className={cn(
-          'text-[9px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-[2px] border',
+          'text-[9px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full border',
           isActive
             ? 'bg-[#C1121F]/20 text-[#E63946] border-[#E63946]/40'
             : 'bg-white/[0.02] text-[#71717A] border-white/[0.04]'

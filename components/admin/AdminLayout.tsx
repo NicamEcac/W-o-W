@@ -16,7 +16,6 @@ import {
   Swords,
   ChevronRight,
   AlertTriangle,
-  Send,
 } from 'lucide-react';
 import { useAdminStore } from '@/lib/admin/adminStore';
 import { AdminRole } from '@/types/admin';
@@ -25,7 +24,6 @@ export type AdminTab =
   | 'DASHBOARD'
   | 'RESULTS'
   | 'REGISTRATIONS'
-  | 'MAILBOX'
   | 'SETTINGS'
   | 'AUDIT'
   | 'OUTBOX';
@@ -76,10 +74,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     },
     {
       id: 'RESULTS' as AdminTab,
-      label: 'Control Center',
+      label: 'Match Results',
       icon: Swords,
       superOnly: false,
-      badge: 'Visual Board',
+      badge: 'BO3 / Walkover',
     },
     {
       id: 'REGISTRATIONS' as AdminTab,
@@ -87,13 +85,6 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       icon: Users,
       superOnly: true,
       badge: 'Super Admin',
-    },
-    {
-      id: 'MAILBOX' as AdminTab,
-      label: 'Mailbox',
-      icon: Send,
-      superOnly: true,
-      badge: 'Captains',
     },
     {
       id: 'SETTINGS' as AdminTab,
@@ -119,66 +110,86 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   ];
 
   return (
-    <div className="min-h-screen bg-[#050505] text-[#FFFFFF] flex flex-col selection:bg-[#C1121F] selection:text-white">
+    <div className="min-h-screen bg-[#050505] text-[#FFFFFF] flex flex-col font-sans selection:bg-[#C1121F] selection:text-white">
       {/* TOP BAR */}
-      <header className="h-16 bg-[#060606]/95 backdrop-blur border-b border-white/[0.08] sticky top-0 z-40 px-4 sm:px-6 flex items-center justify-between">
-        <span aria-hidden="true" className="absolute left-0 bottom-0 h-[2px] w-64 bg-[#E11D2E] hidden md:block" />
+      <header className="h-16 bg-[#0A0A0A] border-b border-white/[0.08] sticky top-0 z-40 px-4 sm:px-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
+          {/* Mobile Menu Button */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="md:hidden p-2 border border-white/10 text-white hover:text-[#E63946] hover:border-[#E63946]/50"
+            className="md:hidden p-2 rounded-lg bg-[#141414] border border-white/10 text-white hover:text-[#E63946]"
             aria-label="Toggle Navigation"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
 
-          <div className="flex items-center gap-3">
-            <img src="/assets/brand/wow-mark.png" alt="" className="h-9 w-auto drop-shadow-[0_0_12px_rgba(225,29,46,0.45)]" />
+          {/* Tournament Branding */}
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#E63946] to-[#780000] flex items-center justify-center shadow-[0_0_15px_rgba(230,57,70,0.4)]">
+              <ShieldAlert className="w-4 h-4 text-white" />
+            </div>
             <div>
-              <div className="flex items-center gap-2.5">
-                <span className="font-tech font-bold tracking-[0.16em] text-sm text-white uppercase">WHISPERS OF WAR</span>
-                <span className="font-tech text-[9px] pl-2 pr-3 py-0.5 bg-[#E11D2E] text-white font-bold uppercase tracking-[0.22em] clip-slant">
-                  ADMIN
+              <div className="flex items-center gap-2">
+                <span className="font-extrabold tracking-wider text-sm font-display text-white">
+                  WHISPERS OF WAR
+                </span>
+                <span className="text-[10px] px-2 py-0.5 rounded bg-[#C1121F]/20 text-[#E63946] font-bold border border-[#C1121F]/30 uppercase tracking-widest">
+                  ADMIN CONTROL
                 </span>
               </div>
-              <p className="font-tech text-[10px] text-[#71717A] tracking-[0.18em] uppercase hidden sm:block mt-0.5">
-                Tournament operations
+              <p className="text-[10px] text-[#A1A1AA] hidden sm:block">
+                Infinity LK Esports Tournament Operations Portal
               </p>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
-          <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 border border-white/[0.07] font-tech text-[11px] text-[#A1A1AA] tracking-wide">
+        {/* Right Status Meta & User Profile */}
+        <div className="flex items-center gap-3 sm:gap-5">
+          {/* Live Sri Lanka Time */}
+          <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#111111] border border-white/[0.06] text-xs text-[#A1A1AA]">
             <Clock className="w-3.5 h-3.5 text-[#E63946]" />
-            <span className="uppercase tracking-[0.14em]">Colombo</span>
-            <span className="text-white font-bold tabular-nums">{sriLankaTime}</span>
+            <span>Colombo (GMT+5:30):</span>
+            <span className="font-mono text-white font-semibold">{sriLankaTime}</span>
           </div>
 
-          <div className="flex items-center gap-2.5 px-3 py-1.5 border border-white/[0.08] bg-black/40">
-            <span className={`w-2 h-2 rotate-45 ${isSuperAdmin ? 'bg-[#E63946]' : 'bg-amber-400'}`} />
+          {/* User Role Badge */}
+          <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#111111] border border-white/[0.08]">
+            <div
+              className={`w-2 h-2 rounded-full ${
+                isSuperAdmin ? 'bg-[#E63946] animate-pulse shadow-[0_0_8px_#E63946]' : 'bg-amber-400 shadow-[0_0_8px_#FBBF24]'
+              }`}
+            />
             <div className="text-left hidden sm:block">
-              <div className="font-tech text-xs font-bold text-white leading-tight">{user?.name || 'Administrator'}</div>
-              <div className={`font-tech text-[9px] font-bold tracking-[0.2em] uppercase ${isSuperAdmin ? 'text-[#E63946]' : 'text-amber-400'}`}>
-                {user?.role === 'SUPER_ADMIN' ? 'Super admin' : 'Match admin'}
+              <div className="text-xs font-bold text-white leading-tight">
+                {user?.name || 'Administrator'}
+              </div>
+              <div className="text-[10px] text-[#A1A1AA] flex items-center gap-1 font-mono">
+                {user?.role === 'SUPER_ADMIN' ? (
+                  <span className="text-[#E63946] font-semibold">SUPER_ADMIN</span>
+                ) : (
+                  <span className="text-amber-400 font-semibold">MATCH_ADMIN</span>
+                )}
               </div>
             </div>
           </div>
 
+          {/* Public Site Link */}
           <button
             type="button"
             onClick={onNavigateHome}
-            className="hidden sm:flex items-center gap-1.5 px-3 py-2 border border-white/10 font-tech text-[11px] font-bold uppercase tracking-[0.16em] text-[#A1A1AA] hover:text-white hover:border-[#E63946]/50 transition-colors"
+            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#18181B] border border-white/10 text-xs text-[#A1A1AA] hover:text-white hover:border-[#E63946]/50 transition-colors"
           >
             <ExternalLink className="w-3.5 h-3.5 text-[#E63946]" />
-            <span>Public site</span>
+            <span>Public Site</span>
           </button>
 
+          {/* Logout Button */}
           <button
             type="button"
             onClick={logout}
-            className="flex items-center gap-1.5 pl-3 pr-5 py-2 bg-[#E11D2E] hover:bg-[#F0283A] font-tech text-[11px] font-bold uppercase tracking-[0.16em] text-white transition-colors clip-slant"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#27080B] hover:bg-[#C1121F] border border-[#C1121F]/40 text-xs text-[#FFA4A4] hover:text-white transition-all font-semibold"
             title="Log Out & Invalidate Session"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -187,24 +198,22 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         </div>
       </header>
 
+      {/* BODY LAYOUT */}
       <div className="flex-1 flex flex-col md:flex-row relative">
-        {/* SIDEBAR (desktop) */}
-        <aside className="hidden md:flex flex-col w-64 bg-[#070707] border-r border-white/[0.08] flex-shrink-0 relative overflow-hidden">
-          <img
-            src="/assets/brand/wow-mark.png"
-            alt=""
-            aria-hidden="true"
-            className="absolute -left-10 bottom-10 h-72 w-auto opacity-[0.05] pointer-events-none"
-          />
-          <div className="px-5 pt-6 pb-3 flex items-center gap-3 font-tech text-[10px] font-bold uppercase tracking-[0.28em] text-[#E63946]">
-            Modules <span className="h-px flex-1 bg-white/10" />
+        {/* SIDEBAR NAVIGATION (Desktop) */}
+        <aside className="hidden md:flex flex-col w-64 bg-[#080808] border-r border-white/[0.08] p-4 flex-shrink-0">
+          <div className="mb-4 px-2 py-2">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-[#71717A]">
+              Navigation Modules
+            </span>
           </div>
 
-          <nav className="relative flex-1 px-3 space-y-1">
-            {navItems.map((item, i) => {
+          <nav className="flex-1 space-y-1.5">
+            {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = currentTab === item.id;
               const isLocked = item.superOnly && !isSuperAdmin;
+
               return (
                 <button
                   key={item.id}
@@ -213,54 +222,75 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                   onClick={() => {
                     if (!isLocked) onSelectTab(item.id);
                   }}
-                  className={`group relative w-full flex items-center justify-between pl-4 pr-3 py-3 font-tech text-[12px] font-bold uppercase tracking-[0.14em] transition-all text-left ${
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all text-left ${
                     isActive
-                      ? 'bg-gradient-to-r from-[#E11D2E] to-[#8B0A14] text-white'
+                      ? 'bg-gradient-to-r from-[#C1121F] to-[#780000] text-white shadow-[0_0_20px_rgba(193,18,31,0.3)]'
                       : isLocked
-                      ? 'opacity-35 cursor-not-allowed text-[#71717A]'
-                      : 'text-[#A1A1AA] hover:bg-white/[0.04] hover:text-white'
+                      ? 'opacity-40 cursor-not-allowed bg-transparent text-[#71717A]'
+                      : 'text-[#D4D4D8] hover:bg-[#141414] hover:text-white'
                   }`}
-                  style={isActive ? { clipPath: 'polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%)' } : undefined}
                 >
-                  <span className="flex items-center gap-3">
-                    <span className={`font-impact text-sm font-normal w-5 ${isActive ? 'text-white/70' : 'text-[#3F3F46] group-hover:text-[#E63946]'}`}>
-                      {String(i + 1).padStart(2, '0')}
-                    </span>
-                    <Icon className={`w-4 h-4 ${isActive ? 'text-white' : isLocked ? 'text-[#52525B]' : 'text-[#E63946]'}`} />
+                  <div className="flex items-center gap-3">
+                    <Icon
+                      className={`w-4 h-4 ${
+                        isActive ? 'text-white' : isLocked ? 'text-[#71717A]' : 'text-[#E63946]'
+                      }`}
+                    />
                     <span>{item.label}</span>
-                  </span>
-                  {isActive && <span className="w-1.5 h-1.5 bg-white rotate-45 mr-2" />}
+                  </div>
+
+                  {item.badge && (
+                    <span
+                      className={`text-[9px] px-2 py-0.5 rounded font-mono font-bold uppercase ${
+                        isActive
+                          ? 'bg-black/40 text-white'
+                          : isLocked
+                          ? 'bg-white/5 text-[#71717A]'
+                          : 'bg-[#C1121F]/15 text-[#E63946]'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </nav>
 
-          <div className="relative m-3 mt-6 p-4 border border-white/[0.07] bg-black/50">
-            <div className="flex items-center justify-between mb-2">
-              <span className="font-tech text-[9px] uppercase font-bold text-[#71717A] tracking-[0.24em]">Access level</span>
-              <span
-                className={`font-tech text-[9px] font-bold px-2 py-0.5 uppercase tracking-[0.16em] ${
-                  isSuperAdmin ? 'bg-[#E11D2E] text-white' : 'bg-amber-400 text-black'
-                }`}
-              >
-                {isSuperAdmin ? 'Super' : 'Referee'}
-              </span>
+          {/* Role Status Card in Sidebar */}
+          <div className="mt-auto pt-4 border-t border-white/[0.08]">
+            <div className="p-3 rounded-xl bg-[#0F0F0F] border border-white/[0.06] text-xs">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[10px] uppercase font-bold text-[#A1A1AA] tracking-wider">
+                  Access Level
+                </span>
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                    isSuperAdmin
+                      ? 'bg-[#C1121F]/20 text-[#E63946] border border-[#C1121F]/30'
+                      : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                  }`}
+                >
+                  {role}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#71717A] leading-relaxed">
+                {isSuperAdmin
+                  ? 'Full administrative control over registrations, settings, and tournament bracket.'
+                  : 'Restricted referee access. Limited strictly to match results, scores, and walkovers.'}
+              </p>
             </div>
-            <p className="font-tech text-[11px] text-[#71717A] leading-relaxed">
-              {isSuperAdmin
-                ? 'Full control over registrations, settings and the tournament bracket.'
-                : 'Referee access: match results, scores and walkovers only.'}
-            </p>
           </div>
         </aside>
 
         {/* MOBILE DRAWER */}
         {mobileMenuOpen && (
-          <div className="md:hidden bg-[#070707] border-b border-white/10 p-3 space-y-1 z-30">
+          <div className="md:hidden bg-[#0A0A0A] border-b border-white/10 p-4 space-y-2 z-30">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = currentTab === item.id;
               const isLocked = item.superOnly && !isSuperAdmin;
+
               return (
                 <button
                   key={item.id}
@@ -272,12 +302,23 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                       setMobileMenuOpen(false);
                     }
                   }}
-                  className={`w-full flex items-center gap-3 px-4 py-3 font-tech text-sm font-bold uppercase tracking-[0.12em] ${
-                    isActive ? 'bg-[#E11D2E] text-white' : isLocked ? 'opacity-40 text-[#71717A]' : 'text-[#D4D4D8] bg-white/[0.03]'
+                  className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold ${
+                    isActive
+                      ? 'bg-[#C1121F] text-white'
+                      : isLocked
+                      ? 'opacity-40 text-[#71717A]'
+                      : 'text-[#D4D4D8] bg-[#121212]'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-[#E63946]'}`} />
-                  <span>{item.label}</span>
+                  <div className="flex items-center gap-3">
+                    <Icon className="w-4 h-4 text-[#E63946]" />
+                    <span>{item.label}</span>
+                  </div>
+                  {item.badge && (
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-white/10 text-white">
+                      {item.badge}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -287,17 +328,16 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 onNavigateHome();
                 setMobileMenuOpen(false);
               }}
-              className="w-full flex items-center gap-3 px-4 py-3 font-tech text-sm font-bold uppercase tracking-[0.12em] text-[#A1A1AA] border border-white/10"
+              className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-[#A1A1AA] bg-[#161616]"
             >
               <ExternalLink className="w-4 h-4 text-[#E63946]" />
-              <span>Public site</span>
+              <span>Return to Public Site</span>
             </button>
           </div>
         )}
 
-        {/* WORKSPACE */}
-        <main className="relative flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto max-w-7xl mx-auto w-full isolate">
-          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-80 -z-10 bg-tech-grid opacity-60 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
+        {/* MAIN ADMIN WORKSPACE CONTENT */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto max-w-7xl mx-auto w-full">
           {children}
         </main>
       </div>

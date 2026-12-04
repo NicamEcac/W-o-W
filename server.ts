@@ -8,7 +8,7 @@ import path from 'path';
 import { createServer as createViteServer } from 'vite';
 
 const app = express();
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = 3000;
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
@@ -33,35 +33,35 @@ const adminAccounts = [
     email: 'infinitylanka.lk@gmail.com',
     name: 'Infinity LK (Super Admin)',
     role: 'SUPER_ADMIN' as const,
-    password: process.env.DEV_ADMIN_PASSWORD || '', // dev-only server; real logins are checked by Sync.gs
+    password: 'SuperAdmin2026!',
   },
   {
     id: 'adm-001',
     email: 'superadmin@whispersofwar.lk',
     name: 'Nisal Fernando (Tournament Director)',
     role: 'SUPER_ADMIN' as const,
-    password: process.env.DEV_ADMIN_PASSWORD || '', // dev-only server; real logins are checked by Sync.gs
+    password: 'SuperAdmin2026!',
   },
   {
     id: 'adm-002',
     email: 'admin@whispersofwar.lk',
     name: 'Infinity LK Lead Admin',
     role: 'SUPER_ADMIN' as const,
-    password: process.env.DEV_ADMIN_PASSWORD || '', // dev-only server; real logins are checked by Sync.gs
+    password: 'Admin@2026',
   },
   {
     id: 'adm-003',
     email: 'referee@whispersofwar.lk',
     name: 'Kasun Perera (Head Referee)',
     role: 'MATCH_ADMIN' as const,
-    password: process.env.DEV_ADMIN_PASSWORD || '', // dev-only server; real logins are checked by Sync.gs
+    password: 'MatchAdmin2026!',
   },
   {
     id: 'adm-004',
     email: 'matchadmin@whispersofwar.lk',
     name: 'Lahiru Silva (Match Official)',
     role: 'MATCH_ADMIN' as const,
-    password: process.env.DEV_ADMIN_PASSWORD || '', // dev-only server; real logins are checked by Sync.gs
+    password: 'MatchAdmin2026!',
   },
 ];
 
@@ -420,36 +420,7 @@ app.get('/api/admin/audit', requireAuth, (_req: AuthenticatedRequest, res: Respo
 });
 
 // ==========================================
-// 6. EMAIL NOTIFICATION DISPATCH & AUDIT LOGGING
-// ==========================================
-app.post('/api/email/dispatch', (req: Request, res: Response) => {
-  const { id, to, subject, type, teamName, registrationId, status, error } = req.body;
-  if (!to || !subject) {
-    res.status(400).json({ success: false, error: 'Recipient email and subject are required.' });
-    return;
-  }
-
-  // Record to server audit log
-  serverAuditLogs.unshift({
-    id: `aud-${Date.now()}`,
-    adminEmail: 'infinitylanka.lk@gmail.com',
-    adminName: 'Whispers of War Mailer System',
-    adminRole: 'SUPER_ADMIN',
-    action: 'DISPATCH_EMAIL',
-    target: `${teamName || registrationId || to} (${to})`,
-    newResult: `Type: ${type || 'NOTIFICATION'} • Status: ${status || 'SENT'}${error ? ` • Note: ${error}` : ''}`,
-    timestamp: new Date().toISOString(),
-  });
-
-  res.json({
-    success: true,
-    message: `Email dispatch registered for ${to}`,
-    id: id || `EML-${Date.now()}`,
-  });
-});
-
-// ==========================================
-// 7. HEALTH CHECK
+// 6. HEALTH CHECK
 // ==========================================
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({
@@ -465,28 +436,23 @@ app.get('/api/health', (_req: Request, res: Response) => {
 // VITE SPA MIDDLEWARE / PRODUCTION STATIC SERVER
 // ==========================================
 async function startServer() {
-  try {
-    if (process.env.NODE_ENV !== 'production') {
-      const vite = await createViteServer({
-        server: { middlewareMode: true },
-        appType: 'spa',
-      });
-      app.use(vite.middlewares);
-    } else {
-      const distPath = path.join(process.cwd(), 'dist');
-      app.use(express.static(distPath));
-      app.get('*', (_req: Request, res: Response) => {
-        res.sendFile(path.join(distPath, 'index.html'));
-      });
-    }
-
-    app.listen(PORT, '0.0.0.0', () => {
-      console.log(`Whispers of War server running at http://0.0.0.0:${PORT}`);
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
     });
-  } catch (err) {
-    console.error('Fatal error starting server:', err);
-    process.exit(1);
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.join(process.cwd(), 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req: Request, res: Response) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
   }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Whispers of War server running at http://0.0.0.0:${PORT}`);
+  });
 }
 
 startServer();

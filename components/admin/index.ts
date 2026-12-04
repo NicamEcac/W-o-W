@@ -2,7 +2,6 @@ export * from './AdminLayout';
 export * from './AdminLoginView';
 export * from './AdminDashboardView';
 export * from './AdminRegistrationsView';
-export * from './AdminMailboxView';
 export * from './AdminResultsView';
 export * from './AdminSettingsView';
 export * from './AdminAuditView';

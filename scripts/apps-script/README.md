@@ -20,26 +20,22 @@ This document provides step-by-step instructions to deploy the Google Apps Scrip
 
 ---
 
-### Step 2: Copy Code & Manifest
+### Step 2: Copy Code
 1. Open `Code.gs` in the Apps Script editor.
 2. Delete any boilerplate code and paste the exact contents of `scripts/apps-script/Code.gs` from this repository.
-3. Open `Project Settings` (gear icon on the left) and check **"Show 'appsscript.json' manifest file in editor"**.
-4. In the editor, open `appsscript.json` and paste the contents of `scripts/apps-script/appsscript.json` (includes `https://www.googleapis.com/auth/script.send_mail` and `https://www.googleapis.com/auth/gmail.send`).
-5. Click **Save** (disk icon or `Ctrl+S` / `Cmd+S`).
+3. Click **Save** (disk icon or `Ctrl+S` / `Cmd+S`).
 
 ---
 
-### Step 3: Run Email Test & Authorization (One-Time)
-1. In the Apps Script toolbar function selector, select `testTournamentEmail`.
-2. Click **Run**.
-3. Grant the requested permissions in Google's normal authorization consent dialog:
+### Step 3: Run Initialization (One-Time)
+1. In the Apps Script toolbar function selector, select `doGet`.
+2. Or you can run `initializeDatabaseSchema` directly.
+3. Click **Run**.
+4. Grant the necessary permissions when prompted:
    - Google Sheets (read/write)
    - Google Drive (file upload & sharing)
-   - Gmail (send email notifications: `https://www.googleapis.com/auth/gmail.send`)
-   - Apps Script Mail Service (`https://www.googleapis.com/auth/script.send_mail`)
-4. Confirm in the Execution Log that `testTournamentEmail` outputs:
-   `testTournamentEmail RESULT: SUCCESS`
-5. Next, run `initializeDatabaseSchema` to initialize sheets and Drive folders.
+   - Gmail (send email notifications)
+5. This automatically initializes the 6 required sheets (`Teams`, `Players`, `Matches`, `Standings`, `Settings`, `Admins`) and Drive subfolders (`Team Logos`, `Player Photos`, `Tournament Assets`).
 
 ---
 

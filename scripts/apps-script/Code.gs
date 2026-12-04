@@ -6,8 +6,6 @@
  * ROOT DRIVE FOLDER ID: 1uplgF_eqHEfMhR6RXdnAhi7ldmIjuS19
  * ADMIN & SENDER EMAIL: infinitylanka.lk@gmail.com
  * WEB APP URL: https://script.google.com/macros/s/AKfycbyBNKUGMZK2EEzuphOJE74ntBlkkCTiFxl0AOvwvq10luO6GpAvsu5yakDjMdTjAx8u/exec
- *
- * Shared tournament state + admin login live in Sync.gs (same project).
  */
 
 const CONFIG = {
@@ -50,11 +48,10 @@ function doGet(e) {
     }
 
     if (action === 'init') {
-      // Not available over the web: run initializeDatabaseSchema from the Apps Script editor instead.
+      initializeDatabaseSchema();
       return jsonResponse({
-        success: false,
-        errorCode: 'NOT_AVAILABLE',
-        message: 'Run initializeDatabaseSchema() from the Apps Script editor.',
+        success: true,
+        message: 'Whispers of War database schema and drive folders initialized successfully.',
       });
     }
 
@@ -80,6 +77,9 @@ function doGet(e) {
 function doPost(e) {
   const lock = LockService.getScriptLock();
   try {
+    // Acquire lock to ensure atomic registration ID generation and capacity enforcement
+    lock.waitLock(15000);
+
     let payload = {};
     if (e && e.postData && e.postData.contents) {
       payload = JSON.parse(e.postData.contents);
@@ -89,377 +89,20 @@ function doPost(e) {
 
     const action = payload.action || 'register';
 
-    // 0a. Read-only shared-state actions (no lock needed, so frequent polling never blocks writes)
-    if (action === 'getState') {
-      return jsonResponse(handleGetState(payload));
-    }
-
-    // Acquire lock to ensure atomic registration ID generation, capacity enforcement and state saves
-    lock.waitLock(15000);
-
-    // 0b. Admin login / logout / state save (Sync.gs)
-    if (action === 'adminLogin') {
-      return jsonResponse(handleAdminLogin(payload));
-    }
-    if (action === 'adminLogout') {
-      return jsonResponse(handleAdminLogout(payload));
-    }
-    if (action === 'saveState') {
-      return jsonResponse(handleSaveState(payload));
-    }
-
-    // 1. Health & Ping
-    if (action === 'ping' || action === 'status') {
-      return jsonResponse({
-        success: true,
-        status: 'active',
-        version: '2.3.0',
-        tournament: CONFIG.TOURNAMENT_NAME,
-        organizer: CONFIG.ORGANIZER_NAME,
-        supportedActions: [
-          'checkCapacity',
-          'register',
-          'sendEmail',
-          'sendApprovalEmail',
-          'approveTeam',
-          'sendRejectionEmail',
-          'rejectTeam',
-          'sendMatchNotification',
-          'matchScheduled',
-          'sendAdminEmail',
-          'sendAdminNotification',
-          'sendAnnouncement',
-          'updateTeamStatus',
-          'getState',
-          'saveState',
-          'adminLogin',
-          'adminLogout',
-          'ping',
-        ],
-      });
-    }
-
-    // 2. Capacity Check
     if (action === 'checkCapacity') {
       const capacity = checkTournamentCapacity();
       return jsonResponse({ success: true, data: capacity });
     }
 
-    // 3. Squad Registration (Creates Sheet Records + Sends Captain Under Review & Admin Alert)
     if (action === 'register') {
       const result = handleTeamRegistration(payload);
       return jsonResponse(result);
-    }
-
-    // ------------------------------------------------------------------
-    // Everything below sends email or changes sheet records: admins only.
-    // (register, checkCapacity, ping, getState and adminLogin stay public.)
-    // ------------------------------------------------------------------
-    if (!getSessionUser(payload.token)) {
-      return jsonResponse({
-        success: false,
-        errorCode: 'NOT_AUTHENTICATED',
-        message: 'Admin login required for this action.',
-      });
-    }
-
-    // 4. Generic Email Dispatch
-    if (action === 'sendEmail') {
-      try {
-        const to = (payload.to || payload.recipient || '').trim();
-        const subject = (payload.subject || '').trim();
-        const htmlBody = payload.htmlBody || payload.htmlContent || payload.body || payload.textContent || '';
-        const textBody = payload.body || payload.textContent || '';
-
-        if (!to || !isValidEmail(to)) {
-          return jsonResponse({ success: false, errorCode: 'INVALID_RECIPIENT', message: 'Valid recipient email is required.' });
-        }
-        if (!subject) {
-          return jsonResponse({ success: false, errorCode: 'MISSING_SUBJECT', message: 'Email subject is required.' });
-        }
-
-        sendEmailSafe(to, subject, textBody, {
-          htmlBody: htmlBody,
-          replyTo: payload.replyTo || CONFIG.ADMIN_EMAIL,
-          name: payload.name || CONFIG.ORGANIZER_NAME,
-        });
-
-        return jsonResponse({ success: true, message: 'Email dispatched successfully to ' + to });
-      } catch (mailErr) {
-        return jsonResponse({ success: false, errorCode: 'MAIL_SEND_ERROR', message: mailErr.message || 'Failed to dispatch email' });
-      }
-    }
-
-    // 5. Squad Approval Notification & Sheet Update
-    if (action === 'sendApprovalEmail' || action === 'approveTeam' || action === 'approveRegistration') {
-      try {
-        const regId = payload.regId || payload.registrationId;
-        const captainEmail = (payload.captainEmail || payload.to || '').trim();
-        const captainName = payload.captainName || 'Team Captain';
-        const teamName = payload.teamName || 'Approved Squad';
-        const group = payload.group || 'A';
-
-        if (!captainEmail || !isValidEmail(captainEmail)) {
-          return jsonResponse({ success: false, errorCode: 'INVALID_RECIPIENT', message: 'Valid captain email is required for approval notice.' });
-        }
-
-        const info = {
-          regId: regId || 'WOW-APP',
-          teamName: teamName,
-          captainName: captainName,
-          captainEmail: captainEmail,
-          group: group,
-        };
-
-        sendCaptainApprovalEmail(info);
-
-        // Notify Admin of Approval
-        sendAdminAlertEmail({
-          subject: `Squad Approved: ${teamName} (Group ${group})`,
-          title: 'TEAM REGISTRATION APPROVED',
-          lines: [
-            `Registration ID: ${info.regId}`,
-            `Team Name: ${teamName}`,
-            `Captain: ${captainName} (${captainEmail})`,
-            `Assigned Group: Group ${group}`,
-            `Status: APPROVED & SEEDED`,
-            `Approved By: Admin Portal`,
-          ],
-        });
-
-        // Update Sheet if regId is provided
-        if (regId) {
-          updateRegistrationInSheet(regId, 'APPROVED', group);
-        }
-
-        return jsonResponse({ success: true, message: `Approval email sent to ${captainEmail} and team seeded into Group ${group}.` });
-      } catch (appErr) {
-        return jsonResponse({ success: false, errorCode: 'APPROVAL_FLOW_ERROR', message: appErr.message });
-      }
-    }
-
-    // 6. Squad Rejection Notification & Sheet Update
-    if (action === 'sendRejectionEmail' || action === 'rejectTeam' || action === 'rejectRegistration') {
-      try {
-        const regId = payload.regId || payload.registrationId;
-        const captainEmail = (payload.captainEmail || payload.to || '').trim();
-        const captainName = payload.captainName || 'Team Captain';
-        const teamName = payload.teamName || 'Squad';
-        const reason = payload.reason || payload.rejectionReason || 'Roster verification criteria not met';
-        const customNote = payload.customNote || '';
-
-        if (!captainEmail || !isValidEmail(captainEmail)) {
-          return jsonResponse({ success: false, errorCode: 'INVALID_RECIPIENT', message: 'Valid captain email is required for rejection notice.' });
-        }
-
-        const info = {
-          regId: regId || 'WOW-REV',
-          teamName: teamName,
-          captainName: captainName,
-          captainEmail: captainEmail,
-          reason: customNote ? `${reason} (${customNote})` : reason,
-        };
-
-        sendCaptainRejectionEmail(info);
-
-        // Notify Admin of Rejection
-        sendAdminAlertEmail({
-          subject: `Squad Registration Notice: ${teamName}`,
-          title: 'TEAM REGISTRATION NOT ACCEPTED',
-          lines: [
-            `Registration ID: ${info.regId}`,
-            `Team Name: ${teamName}`,
-            `Captain: ${captainName} (${captainEmail})`,
-            `Reason: ${info.reason}`,
-            `Status: REJECTED`,
-          ],
-        });
-
-        // Update Sheet if regId is provided
-        if (regId) {
-          updateRegistrationInSheet(regId, 'REJECTED');
-        }
-
-        return jsonResponse({ success: true, message: `Rejection notice dispatched to ${captainEmail}.` });
-      } catch (rejErr) {
-        return jsonResponse({ success: false, errorCode: 'REJECTION_FLOW_ERROR', message: rejErr.message });
-      }
-    }
-
-    // 7. Match Scheduled Notification (Both Captains + Admin)
-    if (action === 'sendMatchNotification' || action === 'matchScheduled' || action === 'notifyMatch') {
-      try {
-        const teamA = payload.teamA || 'Team A';
-        const teamB = payload.teamB || 'Team B';
-        const matchId = payload.matchId || payload.id || 'Fixture';
-        const stageName = payload.stageName || 'GROUP STAGE MATCH';
-        const groupOrBracket = payload.groupOrBracket || (payload.group ? `Group ${payload.group}` : 'Tournament Fixture');
-        const format = payload.format || 'BO3';
-        const date = payload.date || 'Scheduled Date';
-        const time = payload.time || '18:00';
-        const venue = payload.venue || 'Infinity Esports Arena';
-
-        const teamACaptainEmail = (payload.teamACaptainEmail || payload.captainEmailA || '').trim();
-        const teamBCaptainEmail = (payload.teamBCaptainEmail || payload.captainEmailB || '').trim();
-        const teamACaptainName = payload.teamACaptainName || 'Captain A';
-        const teamBCaptainName = payload.teamBCaptainName || 'Captain B';
-
-        let emailsSent = 0;
-
-        // Team A Notice
-        if (teamACaptainEmail && isValidEmail(teamACaptainEmail)) {
-          const htmlA = matchScheduledEmail({
-            captainName: teamACaptainName,
-            teamA: teamA,
-            teamB: teamB,
-            stageName: stageName,
-            groupOrBracket: groupOrBracket,
-            format: format,
-            date: date,
-            time: time,
-            venue: venue,
-          });
-          sendEmailSafe(teamACaptainEmail, `📅 Whispers of War — Match Notice: ${teamA} vs ${teamB}`, '', {
-            htmlBody: htmlA,
-          });
-          emailsSent++;
-        }
-
-        // Team B Notice
-        if (teamBCaptainEmail && isValidEmail(teamBCaptainEmail)) {
-          const htmlB = matchScheduledEmail({
-            captainName: teamBCaptainName,
-            teamA: teamA,
-            teamB: teamB,
-            stageName: stageName,
-            groupOrBracket: groupOrBracket,
-            format: format,
-            date: date,
-            time: time,
-            venue: venue,
-          });
-          sendEmailSafe(teamBCaptainEmail, `📅 Whispers of War — Match Notice: ${teamA} vs ${teamB}`, '', {
-            htmlBody: htmlB,
-          });
-          emailsSent++;
-        }
-
-        // Admin Notice
-        if (payload.notifyAdmin !== false) {
-          sendAdminAlertEmail({
-            subject: `Match Scheduled: ${teamA} vs ${teamB} (${format})`,
-            title: 'OFFICIAL MATCH FIXTURE PUBLISHED',
-            lines: [
-              `Match ID: ${matchId}`,
-              `Matchup: ${teamA} vs ${teamB}`,
-              `Stage: ${stageName} (${groupOrBracket})`,
-              `Format: ${format}`,
-              `Date & Time: ${date} at ${time}`,
-              `Notified Captains: ${emailsSent} delivered`,
-            ],
-          });
-        }
-
-        return jsonResponse({
-          success: true,
-          message: `Match notification processed. Sent to ${emailsSent} team captain(s) and tournament admin.`,
-          emailsSent: emailsSent,
-        });
-      } catch (matchErr) {
-        return jsonResponse({ success: false, errorCode: 'MATCH_NOTICE_ERROR', message: matchErr.message });
-      }
-    }
-
-    // 8. Admin Notification Alert
-    if (action === 'sendAdminEmail' || action === 'sendAdminNotification' || action === 'notifyAdmin') {
-      try {
-        const subject = payload.subject || 'Whispers of War — Tournament Administration Notice';
-        const title = payload.title || 'TOURNAMENT EVENT ALERT';
-        const lines = Array.isArray(payload.lines) ? payload.lines : [payload.message || payload.body || 'Administrative alert'];
-
-        sendAdminAlertEmail({
-          subject: subject,
-          title: title,
-          lines: lines,
-        });
-
-        return jsonResponse({ success: true, message: 'Admin alert email sent to ' + CONFIG.ADMIN_EMAIL });
-      } catch (adminErr) {
-        return jsonResponse({ success: false, errorCode: 'ADMIN_ALERT_ERROR', message: adminErr.message });
-      }
-    }
-
-    // 9. Tournament Announcement Broadcast
-    if (action === 'sendAnnouncement') {
-      try {
-        const to = (payload.to || payload.captainEmail || '').trim();
-        const subject = payload.subject || 'Whispers of War — Tournament Announcement';
-        const messageBody = payload.messageBody || payload.body || '';
-        const recipientName = payload.recipientName || payload.captainName || 'Team Captain';
-        const teamName = payload.teamName || 'Registered Team';
-
-        if (!to || !isValidEmail(to)) {
-          return jsonResponse({ success: false, errorCode: 'INVALID_RECIPIENT', message: 'Valid recipient email required.' });
-        }
-
-        const html = announcementEmail({
-          recipientName: recipientName,
-          teamName: teamName,
-          subject: subject,
-          messageBody: messageBody,
-          importantDate: payload.importantDate,
-          importantTime: payload.importantTime,
-          venue: payload.venue,
-        });
-
-        sendEmailSafe(to, subject, messageBody, { htmlBody: html });
-
-        return jsonResponse({ success: true, message: 'Announcement email sent to ' + to });
-      } catch (annErr) {
-        return jsonResponse({ success: false, errorCode: 'ANNOUNCEMENT_ERROR', message: annErr.message });
-      }
-    }
-
-    // 10. Update Team Status & Group in Sheet
-    if (action === 'updateTeamStatus') {
-      try {
-        const regId = payload.registrationId || payload.regId;
-        if (!regId) {
-          return jsonResponse({ success: false, errorCode: 'MISSING_REG_ID', message: 'Registration ID is required.' });
-        }
-        const updated = updateRegistrationInSheet(regId, payload.status, payload.group);
-        if (updated) {
-          return jsonResponse({ success: true, message: `Team ${regId} status updated to ${payload.status || 'UNCHANGED'}.` });
-        } else {
-          return jsonResponse({ success: false, errorCode: 'NOT_FOUND', message: `Registration ${regId} not found in sheet.` });
-        }
-      } catch (updateErr) {
-        return jsonResponse({ success: false, errorCode: 'UPDATE_ERROR', message: updateErr.message });
-      }
     }
 
     return jsonResponse({
       success: false,
       errorCode: 'INVALID_ACTION',
       message: 'Unknown action requested: ' + action,
-      availableActions: [
-        'checkCapacity',
-        'register',
-        'sendEmail',
-        'sendApprovalEmail',
-        'approveTeam',
-        'sendRejectionEmail',
-        'rejectTeam',
-        'sendMatchNotification',
-        'sendAdminEmail',
-        'sendAnnouncement',
-        'updateTeamStatus',
-        'getState',
-        'saveState',
-        'adminLogin',
-        'adminLogout',
-        'ping',
-      ],
     });
   } catch (err) {
     return jsonResponse({
@@ -631,13 +274,6 @@ function handleTeamRegistration(data) {
       playerPhotoUrls[i] || '',
     ];
     sheets.players.appendRow(playerRow);
-  }
-
-  // 7b. Add the team to the shared tournament state so the Admin Portal (on any device) sees it
-  try {
-    addRegistrationToSharedState(data, regId, submittedAt, logoUrl, playerPhotoUrls);
-  } catch (stateErr) {
-    Logger.log('Shared state update warning: ' + stateErr.message);
   }
 
   // 8. Dispatch Emails (Wrapped in try/catch so email failures never abort database save)
@@ -939,11 +575,72 @@ function formatHeaderRow(sheet) {
   sheet.setFrozenRows(1);
 }
 
+/**
+ * Email Templates
+ */
+function sendAdminNotificationEmail(info) {
+  const subject = `New Whispers of War Registration — ${info.teamName}`;
+  const html = `
+    <div style="font-family: Arial, sans-serif; background-color: #050505; color: #FFFFFF; padding: 30px; border-radius: 8px;">
+      <div style="text-align: center; border-bottom: 2px solid #C1121F; padding-bottom: 15px; margin-bottom: 20px;">
+        <h1 style="color: #E63946; margin: 0; font-size: 24px; text-transform: uppercase;">WHISPERS OF WAR</h1>
+        <p style="color: #A1A1AA; margin: 5px 0 0 0; font-size: 12px; letter-spacing: 2px;">INFINITY LK ESPORTS • NEW SQUAD SUBMISSION</p>
+      </div>
+      <p style="font-size: 15px; color: #E4E4E7;">A new squad has submitted their registration for review:</p>
+      <table style="width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 14px;">
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 8px; color: #A1A1AA;">Registration ID:</td>
+          <td style="padding: 8px; font-weight: bold; color: #E63946;">${info.regId}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 8px; color: #A1A1AA;">Team Name:</td>
+          <td style="padding: 8px; font-weight: bold; color: #FFFFFF;">${info.teamName}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 8px; color: #A1A1AA;">Clan Name:</td>
+          <td style="padding: 8px; color: #FFFFFF;">${info.clanName}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 8px; color: #A1A1AA;">Captain:</td>
+          <td style="padding: 8px; color: #FFFFFF;">${info.captainName}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 8px; color: #A1A1AA;">Captain Email:</td>
+          <td style="padding: 8px; color: #FFFFFF;">${info.captainEmail}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 8px; color: #A1A1AA;">Captain Phone:</td>
+          <td style="padding: 8px; color: #FFFFFF;">${info.captainPhone}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 8px; color: #A1A1AA;">Submitted Date:</td>
+          <td style="padding: 8px; color: #FFFFFF;">${info.submittedAt}</td>
+        </tr>
+        <tr>
+          <td style="padding: 8px; color: #A1A1AA;">Current Status:</td>
+          <td style="padding: 8px; color: #F59E0B; font-weight: bold;">UNDER REVIEW</td>
+        </tr>
+      </table>
+      ${info.logoUrl ? `<p><a href="${info.logoUrl}" style="color: #E63946;">View Uploaded Team Logo</a></p>` : ''}
+      <div style="margin-top: 30px; text-align: center;">
+        <a href="https://docs.google.com/spreadsheets/d/${CONFIG.SPREADSHEET_ID}/edit" style="display: inline-block; background-color: #C1121F; color: #FFFFFF; padding: 12px 24px; text-decoration: none; font-weight: bold; border-radius: 6px; text-transform: uppercase;">
+          REVIEW REGISTRATION IN GOOGLE SHEETS
+        </a>
+      </div>
+    </div>
+  `;
+
+  GmailApp.sendEmail(CONFIG.ADMIN_EMAIL, subject, '', {
+    htmlBody: html,
+    name: CONFIG.ORGANIZER_NAME,
+    replyTo: info.captainEmail || CONFIG.ADMIN_EMAIL,
+  });
+}
 
 function sendCaptainUnderReviewEmail(info) {
   const subject = `Whispers of War — Registration Under Review [${info.regId}]`;
   const html = underReviewEmail(info);
-  sendEmailSafe(info.captainEmail, subject, '', {
+  GmailApp.sendEmail(info.captainEmail, subject, '', {
     htmlBody: html,
     name: CONFIG.ORGANIZER_NAME,
     replyTo: CONFIG.ADMIN_EMAIL,
@@ -953,7 +650,7 @@ function sendCaptainUnderReviewEmail(info) {
 function sendCaptainApprovalEmail(info) {
   const subject = `Whispers of War — Squad Registration Approved! [${info.regId}]`;
   const html = approvedEmail(info);
-  sendEmailSafe(info.captainEmail, subject, '', {
+  GmailApp.sendEmail(info.captainEmail, subject, '', {
     htmlBody: html,
     name: CONFIG.ORGANIZER_NAME,
     replyTo: CONFIG.ADMIN_EMAIL,
@@ -963,7 +660,7 @@ function sendCaptainApprovalEmail(info) {
 function sendCaptainRejectionEmail(info) {
   const subject = `Whispers of War — Registration Notice [${info.regId}]`;
   const html = rejectedEmail(info);
-  sendEmailSafe(info.captainEmail, subject, '', {
+  GmailApp.sendEmail(info.captainEmail, subject, '', {
     htmlBody: html,
     name: CONFIG.ORGANIZER_NAME,
     replyTo: CONFIG.ADMIN_EMAIL,
@@ -971,78 +668,159 @@ function sendCaptainRejectionEmail(info) {
 }
 
 /**
- * Universal safe email sender with GmailApp primary & MailApp fallback
+ * Reusable HTML Email Templates
  */
-function sendEmailSafe(to, subject, body, options) {
-  if (!to || !isValidEmail(to)) {
-    throw new Error('Invalid or missing recipient email address: ' + to);
-  }
-  const opts = {
-    name: (options && options.name) || CONFIG.ORGANIZER_NAME,
-    replyTo: (options && options.replyTo) || CONFIG.ADMIN_EMAIL,
-  };
-  if (options && options.htmlBody) {
-    opts.htmlBody = options.htmlBody;
-    // Attach the Whispers of War logos referenced as cid:wow-mark / cid:wow-wordmark
-    const inlineImages = buildInlineImages(options.htmlBody);
-    if (Object.keys(inlineImages).length) opts.inlineImages = inlineImages;
-  }
+function underReviewEmail(info) {
+  return `
+    <div style="font-family: Arial, sans-serif; background-color: #050505; color: #FFFFFF; padding: 35px; border-radius: 10px; max-width: 600px; margin: auto;">
+      <div style="text-align: center; border-bottom: 2px solid #C1121F; padding-bottom: 20px; margin-bottom: 25px;">
+        <h1 style="color: #FFFFFF; margin: 0; font-size: 26px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;">
+          WHISPERS <span style="color: #E63946;">OF WAR</span>
+        </h1>
+        <p style="color: #A1A1AA; margin: 6px 0 0 0; font-size: 12px; font-weight: bold; letter-spacing: 2px;">
+          ORGANIZED BY INFINITY LK ESPORTS
+        </p>
+      </div>
 
-  try {
-    GmailApp.sendEmail(to, subject, body || '', opts);
-  } catch (gmailErr) {
-    // Fallback to MailApp if GmailApp scope is restricted
-    try {
-      MailApp.sendEmail({
-        to: to,
-        subject: subject,
-        body: body || '',
-        htmlBody: opts.htmlBody,
-        inlineImages: opts.inlineImages,
-        name: opts.name,
-        replyTo: opts.replyTo,
-      });
-    } catch (mailErr) {
-      throw new Error('All Google email dispatch providers failed. GmailApp: ' + gmailErr.message + '; MailApp: ' + mailErr.message);
-    }
-  }
+      <div style="background-color: #121212; border: 1px solid rgba(193, 18, 31, 0.4); border-radius: 8px; padding: 20px; margin-bottom: 25px;">
+        <p style="font-size: 15px; color: #E4E4E7; margin: 0 0 10px 0;">Greetings Captain <strong>${info.captainName}</strong>,</p>
+        <p style="font-size: 14px; color: #A1A1AA; line-height: 1.6; margin: 0;">
+          Your registration for squad <strong>${info.teamName}</strong> has been successfully received by the Whispers of War committee.
+        </p>
+      </div>
+
+      <table style="width: 100%; border-collapse: collapse; margin-bottom: 25px; font-size: 14px;">
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 10px; color: #A1A1AA;">Registration ID:</td>
+          <td style="padding: 10px; font-weight: bold; font-family: monospace; font-size: 16px; color: #E63946;">${info.regId}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 10px; color: #A1A1AA;">Team Name:</td>
+          <td style="padding: 10px; font-weight: bold; color: #FFFFFF;">${info.teamName}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 10px; color: #A1A1AA;">Status:</td>
+          <td style="padding: 10px; font-weight: bold; color: #F59E0B;">UNDER REVIEW</td>
+        </tr>
+      </table>
+
+      <div style="background-color: #0A0A0A; border-left: 3px solid #E63946; padding: 15px; margin-bottom: 25px;">
+        <h4 style="margin: 0 0 8px 0; color: #FFFFFF; font-size: 13px; text-transform: uppercase;">What Happens Next?</h4>
+        <ul style="margin: 0; padding-left: 20px; color: #A1A1AA; font-size: 13px; line-height: 1.6;">
+          <li>Our referees are verifying your team's MLBB Server IDs and player rosters.</li>
+          <li>Ensure all 7 players are ready and adhere to our fair-play zero-tolerance policy.</li>
+          <li>You will receive an official approval or notice email once verification concludes.</li>
+        </ul>
+      </div>
+
+      <div style="text-align: center; border-top: 1px solid #27272A; padding-top: 20px; font-size: 12px; color: #71717A;">
+        <p style="margin: 0;">Whispers of War • Official Mobile Legends Esports Championship</p>
+        <p style="margin: 4px 0 0 0;">Sender & Support: infinitylanka.lk@gmail.com</p>
+      </div>
+    </div>
+  `;
 }
 
+function approvedEmail(info) {
+  return `
+    <div style="font-family: Arial, sans-serif; background-color: #050505; color: #FFFFFF; padding: 35px; border-radius: 10px; max-width: 600px; margin: auto;">
+      <div style="text-align: center; border-bottom: 2px solid #10B981; padding-bottom: 20px; margin-bottom: 25px;">
+        <h1 style="color: #FFFFFF; margin: 0; font-size: 26px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;">
+          WHISPERS <span style="color: #E63946;">OF WAR</span>
+        </h1>
+        <p style="color: #10B981; margin: 6px 0 0 0; font-size: 13px; font-weight: bold; letter-spacing: 2px;">
+          ✓ REGISTRATION OFFICIALLY APPROVED
+        </p>
+      </div>
 
-/**
- * Updates a registration's status and group in Google Sheets
- */
-function updateRegistrationInSheet(regId, status, group) {
-  try {
-    const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
-    const teamsSheet = ss.getSheetByName(CONFIG.SHEETS.TEAMS);
-    if (!teamsSheet) return false;
+      <div style="background-color: #121212; border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 8px; padding: 20px; margin-bottom: 25px;">
+        <p style="font-size: 15px; color: #E4E4E7; margin: 0 0 10px 0;">Congratulations Captain <strong>${info.captainName}</strong>,</p>
+        <p style="font-size: 14px; color: #A1A1AA; line-height: 1.6; margin: 0;">
+          Your squad <strong>${info.teamName}</strong> has been officially verified, approved, and assigned to the Whispers of War tournament roster!
+        </p>
+      </div>
 
-    const data = teamsSheet.getDataRange().getValues();
-    for (let i = 1; i < data.length; i++) {
-      if (String(data[i][0]).trim() === String(regId).trim()) {
-        const row = i + 1;
-        if (status) {
-          teamsSheet.getRange(row, 9).setValue(status); // Column I: Status
-        }
-        if (group) {
-          teamsSheet.getRange(row, 10).setValue(group); // Column J: Group
-        }
-        teamsSheet.getRange(row, 12).setValue(new Date().toISOString()); // Column L: Updated At
-        return true;
-      }
-    }
-    return false;
-  } catch (e) {
-    console.error('Failed to update sheet row:', e);
-    return false;
-  }
+      <table style="width: 100%; border-collapse: collapse; margin-bottom: 25px; font-size: 14px;">
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 10px; color: #A1A1AA;">Registration ID:</td>
+          <td style="padding: 10px; font-weight: bold; font-family: monospace; font-size: 16px; color: #10B981;">${info.regId}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 10px; color: #A1A1AA;">Team Name:</td>
+          <td style="padding: 10px; font-weight: bold; color: #FFFFFF;">${info.teamName}</td>
+        </tr>
+        ${info.group ? `
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 10px; color: #A1A1AA;">Tournament Group:</td>
+          <td style="padding: 10px; font-weight: bold; color: #E63946;">Group ${info.group}</td>
+        </tr>` : ''}
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 10px; color: #A1A1AA;">Status:</td>
+          <td style="padding: 10px; font-weight: bold; color: #10B981;">APPROVED & SEEDED</td>
+        </tr>
+      </table>
+
+      <div style="background-color: #0A0A0A; border-left: 3px solid #10B981; padding: 15px; margin-bottom: 25px;">
+        <h4 style="margin: 0 0 8px 0; color: #FFFFFF; font-size: 13px; text-transform: uppercase;">Captain Next Steps</h4>
+        <ul style="margin: 0; padding-left: 20px; color: #A1A1AA; font-size: 13px; line-height: 1.6;">
+          <li>Join the official WhatsApp/Discord Captains channel for schedule announcements.</li>
+          <li>Review the official tournament rulebook at <strong>/rules</strong>.</li>
+          <li>Captains must check in with referees at least 30 minutes before match time.</li>
+        </ul>
+      </div>
+
+      <div style="text-align: center; border-top: 1px solid #27272A; padding-top: 20px; font-size: 12px; color: #71717A;">
+        <p style="margin: 0;">Whispers of War • Official Mobile Legends Esports Championship</p>
+        <p style="margin: 4px 0 0 0;">Sender & Support: infinitylanka.lk@gmail.com</p>
+      </div>
+    </div>
+  `;
 }
 
+function rejectedEmail(info) {
+  return `
+    <div style="font-family: Arial, sans-serif; background-color: #050505; color: #FFFFFF; padding: 35px; border-radius: 10px; max-width: 600px; margin: auto;">
+      <div style="text-align: center; border-bottom: 2px solid #EF4444; padding-bottom: 20px; margin-bottom: 25px;">
+        <h1 style="color: #FFFFFF; margin: 0; font-size: 26px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;">
+          WHISPERS <span style="color: #E63946;">OF WAR</span>
+        </h1>
+        <p style="color: #EF4444; margin: 6px 0 0 0; font-size: 13px; font-weight: bold; letter-spacing: 2px;">
+          REGISTRATION NOTICE
+        </p>
+      </div>
 
+      <div style="background-color: #121212; border: 1px solid rgba(239, 68, 68, 0.4); border-radius: 8px; padding: 20px; margin-bottom: 25px;">
+        <p style="font-size: 15px; color: #E4E4E7; margin: 0 0 10px 0;">Dear Captain <strong>${info.captainName}</strong>,</p>
+        <p style="font-size: 14px; color: #A1A1AA; line-height: 1.6; margin: 0;">
+          Thank you for registering squad <strong>${info.teamName}</strong> (ID: ${info.regId}) for Whispers of War. Following referee verification, your registration could not be accepted.
+        </p>
+      </div>
 
+      <table style="width: 100%; border-collapse: collapse; margin-bottom: 25px; font-size: 14px;">
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 10px; color: #A1A1AA;">Registration ID:</td>
+          <td style="padding: 10px; font-weight: bold; font-family: monospace; font-size: 16px; color: #EF4444;">${info.regId}</td>
+        </tr>
+        <tr style="border-bottom: 1px solid #27272A;">
+          <td style="padding: 10px; color: #A1A1AA;">Reason:</td>
+          <td style="padding: 10px; font-weight: bold; color: #EF4444;">${info.reason || 'Verification criteria not met or roster duplicate detected.'}</td>
+        </tr>
+      </table>
 
+      <div style="background-color: #0A0A0A; border-left: 3px solid #EF4444; padding: 15px; margin-bottom: 25px;">
+        <h4 style="margin: 0 0 8px 0; color: #FFFFFF; font-size: 13px; text-transform: uppercase;">Need Assistance?</h4>
+        <p style="margin: 0; color: #A1A1AA; font-size: 13px; line-height: 1.6;">
+          If you believe this was in error, please contact tournament administration directly at <a href="mailto:infinitylanka.lk@gmail.com" style="color: #E63946;">infinitylanka.lk@gmail.com</a> quoting your Registration ID.
+        </p>
+      </div>
 
+      <div style="text-align: center; border-top: 1px solid #27272A; padding-top: 20px; font-size: 12px; color: #71717A;">
+        <p style="margin: 0;">Whispers of War • Official Mobile Legends Esports Championship</p>
+        <p style="margin: 4px 0 0 0;">Sender & Support: infinitylanka.lk@gmail.com</p>
+      </div>
+    </div>
+  `;
+}
 
 /**
  * Utility: Email Validation
