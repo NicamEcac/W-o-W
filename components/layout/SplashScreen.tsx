@@ -60,30 +60,30 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
             }}
             className="relative z-10 flex flex-col items-center text-center px-4"
           >
-            {/* W emblem */}
-            <div className="relative mb-6 flex items-center justify-center">
-              <div className="absolute w-40 h-40 rounded-full bg-[#E11D2E]/30 blur-3xl animate-pulse" />
-              <img
-                src="/assets/brand/wow-mark.png"
-                alt=""
-                className="relative h-28 sm:h-32 w-auto [filter:drop-shadow(0_0_30px_rgba(225,29,46,0.55))]"
-              />
+            {/* Logo Emblem Placeholder */}
+            <div className="relative mb-5 flex items-center justify-center">
+              <div className="absolute inset-0 rounded-2xl bg-[#C1121F]/30 blur-xl animate-pulse" />
+              <div className="relative w-20 h-20 rounded-2xl bg-[#121212] border border-[#C1121F]/50 p-2.5 flex items-center justify-center shadow-[0_0_40px_rgba(193,18,31,0.3)]">
+                <img
+                  src="/assets/whispers-of-war-logo.png"
+                  alt="Whispers of War"
+                  className="w-full h-full object-contain rounded-lg"
+                />
+              </div>
             </div>
 
-            {/* Wordmark */}
-            <img
-              src="/assets/brand/wow-wordmark-white.png"
-              alt="Whispers of War"
-              className="h-20 sm:h-24 w-auto"
-            />
+            {/* Tournament Title */}
+            <h1 className="text-3xl sm:text-4xl font-extrabold uppercase tracking-wider text-white font-display">
+              WHISPERS <span className="text-[#E63946]">OF WAR</span>
+            </h1>
 
             {/* Organizer Subtitle */}
-            <p className="mt-3 font-tech text-[11px] sm:text-xs font-bold tracking-[0.35em] text-[#A1A1AA] uppercase">
+            <p className="mt-2 text-xs sm:text-sm font-semibold tracking-[0.25em] text-[#A1A1AA] uppercase">
               INFINITY LK ESPORTS
             </p>
 
             {/* Crimson Progress Indicator */}
-            <div className="mt-7 w-40 h-[2px] bg-white/10 overflow-hidden">
+            <div className="mt-7 w-32 h-[3px] bg-white/10 rounded-full overflow-hidden">
               <motion.div
                 initial={{ x: '-100%' }}
                 animate={{ x: '100%' }}

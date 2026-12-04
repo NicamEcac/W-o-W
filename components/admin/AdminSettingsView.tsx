@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import { useAdminStore } from '@/lib/admin/adminStore';
 import { TournamentSettings, HomepageContent } from '@/types/admin';
-import { deadlineToInputValue, inputValueToDeadline } from '@/lib/tournament/registrationWindow';
 
 export const AdminSettingsView: React.FC = () => {
   const { settings, homepage, updateSettings, updateHomepageContent, role } = useAdminStore();
@@ -26,27 +25,25 @@ export const AdminSettingsView: React.FC = () => {
   const isSuperAdmin = role === 'SUPER_ADMIN';
 
   // Form States for Settings (Requirement 19 & 20)
-  const [tournamentName, setTournamentName] = useState(settings?.tournamentName || '');
+  const [tournamentName, setTournamentName] = useState(settings.tournamentName);
   const [tournamentDate, setTournamentDate] = useState(
-    settings?.tournamentDate ? settings.tournamentDate.substring(0, 16) : '2026-10-20T18:00'
+    settings.tournamentDate ? settings.tournamentDate.substring(0, 16) : '2026-10-20T18:00'
   );
-  const [registrationOpen, setRegistrationOpen] = useState(Boolean(settings?.registrationOpen));
-  const [registrationDeadline, setRegistrationDeadline] = useState(deadlineToInputValue(settings?.registrationDeadline));
-  const [teamLimit, setTeamLimit] = useState(settings?.teamLimit || 16);
-  const [homepageAnnouncement, setHomepageAnnouncement] = useState(settings?.homepageAnnouncement || '');
-  const [contactEmail, setContactEmail] = useState(settings?.contactEmail || '');
-  const [defaultMatchDuration, setDefaultMatchDuration] = useState(settings?.defaultMatchDuration || '18:00');
-  const [requirePlayerPhotos, setRequirePlayerPhotos] = useState(Boolean(settings?.requirePlayerPhotos));
+  const [registrationOpen, setRegistrationOpen] = useState(settings.registrationOpen);
+  const [teamLimit, setTeamLimit] = useState(settings.teamLimit);
+  const [homepageAnnouncement, setHomepageAnnouncement] = useState(settings.homepageAnnouncement);
+  const [contactEmail, setContactEmail] = useState(settings.contactEmail);
+  const [defaultMatchDuration, setDefaultMatchDuration] = useState(settings.defaultMatchDuration);
 
   // Form States for Homepage CMS (Requirement 21)
-  const [heroTitle, setHeroTitle] = useState(homepage?.heroTitle || '');
-  const [heroSubtitle, setHeroSubtitle] = useState(homepage?.heroSubtitle || '');
-  const [announcement, setAnnouncement] = useState(homepage?.announcement || '');
+  const [heroTitle, setHeroTitle] = useState(homepage.heroTitle);
+  const [heroSubtitle, setHeroSubtitle] = useState(homepage.heroSubtitle);
+  const [announcement, setAnnouncement] = useState(homepage.announcement);
   const [countdownDate, setCountdownDate] = useState(
-    homepage?.countdownDate ? homepage.countdownDate.substring(0, 16) : '2026-10-20T18:00'
+    homepage.countdownDate ? homepage.countdownDate.substring(0, 16) : '2026-10-20T18:00'
   );
-  const [registrationStatusText, setRegistrationStatusText] = useState(homepage?.registrationStatusText || '');
-  const [featuredMessage, setFeaturedMessage] = useState(homepage?.featuredMessage || '');
+  const [registrationStatusText, setRegistrationStatusText] = useState(homepage.registrationStatusText);
+  const [featuredMessage, setFeaturedMessage] = useState(homepage.featuredMessage);
 
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
@@ -59,12 +56,10 @@ export const AdminSettingsView: React.FC = () => {
       tournamentName,
       tournamentDate,
       registrationOpen,
-      registrationDeadline: inputValueToDeadline(registrationDeadline),
       teamLimit: Number(teamLimit) || 16,
       homepageAnnouncement,
       contactEmail,
       defaultMatchDuration,
-      requirePlayerPhotos,
     });
 
     if (res.success) {
@@ -97,7 +92,7 @@ export const AdminSettingsView: React.FC = () => {
     return (
       <div className="p-8 rounded-2xl bg-[#0F0F0F] border border-red-500/30 text-center space-y-3">
         <AlertTriangle className="w-8 h-8 text-red-400 mx-auto" />
-        <h2 className="font-impact text-2xl text-white uppercase leading-none">
+        <h2 className="text-lg font-bold text-white uppercase font-display">
           ACCESS RESTRICTED: SUPER ADMIN ONLY
         </h2>
         <p className="text-xs text-[#A1A1AA] max-w-md mx-auto">
@@ -114,11 +109,11 @@ export const AdminSettingsView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/[0.08] pb-5">
         <div>
           <div className="flex items-center gap-2">
-            <span className="font-tech text-[10px] uppercase font-bold tracking-[0.26em] text-white bg-[#E11D2E] pl-2.5 pr-4 py-1 clip-slant">
+            <span className="text-[10px] uppercase font-bold tracking-widest px-2 py-0.5 rounded bg-[#C1121F]/20 text-[#E63946] border border-[#C1121F]/30">
               SUPER ADMIN CAPABILITY
             </span>
           </div>
-          <h1 className="font-impact text-4xl sm:text-5xl uppercase leading-[0.95] text-white mt-1">
+          <h1 className="text-xl sm:text-2xl font-black uppercase tracking-wider font-display text-white mt-1">
             Tournament Settings & Homepage Editor
           </h1>
           <p className="text-xs text-[#A1A1AA] mt-0.5">
@@ -142,7 +137,7 @@ export const AdminSettingsView: React.FC = () => {
             <Settings className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="font-tech text-[13px] font-bold uppercase tracking-[0.18em] text-white">
+            <h2 className="text-sm font-bold uppercase text-white font-display">
               1. TOURNAMENT ENGINE PARAMETERS
             </h2>
             <p className="text-xs text-[#A1A1AA]">
@@ -179,35 +174,6 @@ export const AdminSettingsView: React.FC = () => {
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#141414] border border-white/10 text-white focus:outline-none focus:border-[#E63946] font-mono"
                 required
               />
-            </div>
-
-            {/* Registration deadline */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label htmlFor="registration-deadline-input" className="text-xs font-bold uppercase tracking-wider text-[#D4D4D8]">
-                  Registration Closes At (Sri Lanka time)
-                </label>
-                {registrationDeadline && (
-                  <button
-                    type="button"
-                    onClick={() => setRegistrationDeadline('')}
-                    className="text-[10px] text-[#A1A1AA] hover:text-white uppercase tracking-wider"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-              <input
-                id="registration-deadline-input"
-                type="datetime-local"
-                value={registrationDeadline}
-                onChange={(e) => setRegistrationDeadline(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#141414] border border-white/10 text-white focus:outline-none focus:border-[#E63946] font-mono"
-              />
-              <p className="text-[10px] text-[#71717A] mt-1">
-                The homepage counts down to this time. When it passes, registration closes automatically on the website.
-                Leave empty for no deadline.
-              </p>
             </div>
 
             {/* Team Limit (Requirement 20) */}
@@ -288,33 +254,6 @@ export const AdminSettingsView: React.FC = () => {
                 </button>
               </div>
             </div>
-
-            {/* Player Photo Requirement Toggle (Requirement 8) */}
-            <div className="flex flex-col justify-center p-3.5 rounded-xl bg-[#141414] border border-white/[0.04]">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-xs font-bold text-white uppercase tracking-wider block">
-                    Player Photo Requirement
-                  </span>
-                  <span className="text-[11px] text-[#A1A1AA]">
-                    {requirePlayerPhotos
-                      ? 'Player photo upload is MANDATORY for team registration'
-                      : 'Player photo upload is OPTIONAL (Default)'}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setRequirePlayerPhotos(!requirePlayerPhotos)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold font-mono transition-all cursor-pointer ${
-                    requirePlayerPhotos
-                      ? 'bg-amber-500 text-black shadow-[0_0_12px_rgba(245,158,11,0.4)]'
-                      : 'bg-white/10 text-[#D4D4D8] hover:bg-white/20'
-                  }`}
-                >
-                  {requirePlayerPhotos ? 'MANDATORY' : 'OPTIONAL'}
-                </button>
-              </div>
-            </div>
           </div>
 
           {/* Homepage Announcement */}
@@ -333,7 +272,7 @@ export const AdminSettingsView: React.FC = () => {
           <div className="flex justify-end pt-2">
             <button
               type="submit"
-              className="px-5 py-2.5 bg-[#E11D2E] hover:bg-[#F0283A] clip-slant pr-6 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2 shadow-[0_0_20px_rgba(193,18,31,0.3)] transition-all"
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#C1121F] to-[#780000] hover:from-[#E63946] hover:to-[#8B0000] text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2 shadow-[0_0_20px_rgba(193,18,31,0.3)] transition-all"
             >
               <Save className="w-4 h-4" />
               <span>Save Tournament Parameters</span>
@@ -349,7 +288,7 @@ export const AdminSettingsView: React.FC = () => {
             <Globe className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="font-tech text-[13px] font-bold uppercase tracking-[0.18em] text-white">
+            <h2 className="text-sm font-bold uppercase text-white font-display">
               2. HOMEPAGE CONTENT EDITOR
             </h2>
             <p className="text-xs text-[#A1A1AA]">
@@ -433,7 +372,7 @@ export const AdminSettingsView: React.FC = () => {
           <div className="flex justify-end pt-2">
             <button
               type="submit"
-              className="px-5 py-2.5 bg-[#E11D2E] hover:bg-[#F0283A] clip-slant pr-6 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2 shadow-[0_0_20px_rgba(193,18,31,0.3)] transition-all"
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#C1121F] to-[#780000] hover:from-[#E63946] hover:to-[#8B0000] text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2 shadow-[0_0_20px_rgba(193,18,31,0.3)] transition-all"
             >
               <Save className="w-4 h-4" />
               <span>Update Homepage Headlines</span>

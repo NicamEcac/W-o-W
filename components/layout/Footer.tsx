@@ -1,20 +1,10 @@
 import React from 'react';
-import { ArrowUpRight, ShieldCheck, Trophy, Swords } from 'lucide-react';
 import { NavigationItemKey } from '@/types';
+import { ShieldCheck, Trophy, Sparkles } from 'lucide-react';
 
 export interface FooterProps {
   onNavigate?: (tab: NavigationItemKey) => void;
 }
-
-const LINKS: Array<{ key: NavigationItemKey; label: string }> = [
-  { key: 'HOME', label: 'Home' },
-  { key: 'TEAMS', label: 'Teams' },
-  { key: 'MATCHES', label: 'Matches' },
-  { key: 'BRACKETS', label: 'Brackets' },
-  { key: 'STANDINGS', label: 'Standings' },
-  { key: 'RULES', label: 'Rules' },
-  { key: 'REGISTER', label: 'Register' },
-];
 
 export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
   const handleNav = (tab: NavigationItemKey) => {
@@ -25,96 +15,119 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
   };
 
   return (
-    <footer className="relative w-full mt-28 overflow-hidden border-t border-white/[0.08] bg-[#060606] text-white isolate">
-      {/* Background art */}
-      <div aria-hidden="true" className="absolute inset-0 bg-tech-grid opacity-40 -z-10" />
-      <div
-        aria-hidden="true"
-        className="absolute -right-24 top-0 bottom-0 w-[45%] bg-gradient-to-br from-[#C1121F]/25 to-transparent -z-10"
-        style={{ clipPath: 'polygon(40% 0, 100% 0, 100% 100%, 0 100%)' }}
-      />
-      <img
-        src="/assets/brand/wow-mark.png"
-        alt=""
-        aria-hidden="true"
-        className="absolute right-[4%] -bottom-24 h-[130%] w-auto opacity-[0.08] -z-10 pointer-events-none"
-      />
-      <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-[#E63946]/60 to-transparent" />
+    <footer className="w-full bg-[#080808] border-t border-white/[0.08] mt-24 text-white">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-12">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10 lg:gap-8 pb-12 border-b border-white/[0.08]">
+          {/* Brand & Organizer Column (5 cols) */}
+          <div className="lg:col-span-5 flex flex-col gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#121212] border border-[#C1121F]/40 p-1.5 flex items-center justify-center">
+                <img
+                  src="/assets/whispers-of-war-logo.png"
+                  alt="Whispers of War"
+                  className="w-full h-full object-contain rounded-md"
+                />
+              </div>
+              <div>
+                <h3 className="font-display text-xl font-extrabold uppercase tracking-wide text-white">
+                  WHISPERS <span className="text-[#E63946]">OF WAR</span>
+                </h3>
+                <p className="text-xs font-semibold tracking-[0.2em] text-[#A1A1AA] uppercase">
+                  INFINITY LK ESPORTS
+                </p>
+              </div>
+            </div>
 
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 pt-16 pb-10">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-12 lg:gap-8 pb-12 border-b border-white/[0.08]">
-          {/* Brand */}
-          <div className="lg:col-span-5 flex flex-col gap-6">
-            <img
-              src="/assets/brand/wow-wordmark-white.png"
-              alt="Whispers of War"
-              className="h-24 sm:h-28 w-auto self-start drop-shadow-[0_8px_24px_rgba(0,0,0,0.8)]"
-            />
-            <p className="font-tech text-sm text-[#A1A1AA] leading-relaxed max-w-sm tracking-wide">
-              The premier competitive Mobile Legends: Bang Bang tournament in Sri Lanka, organized by Infinity LK
-              Esports. Verified squads, official referees and broadcast-grade competition.
+            <p className="text-sm text-[#A1A1AA] leading-relaxed max-w-sm mt-2">
+              Whispers of War is the premier competitive Mobile Legends: Bang Bang
+              esports tournament organized by Infinity LK Esports. Featuring high-stakes
+              brackets, verified squads, and broadcast-grade competitive play.
             </p>
-            <div className="inline-flex items-center gap-3 self-start border border-white/10 bg-black/50 px-4 py-2.5">
-              <span className="w-1.5 h-1.5 bg-[#E63946] rotate-45" />
-              <span className="font-tech text-[11px] font-bold tracking-[0.22em] uppercase text-white">
-                INFINITY LK ESPORTS
-              </span>
-              <span className="font-tech text-[10px] tracking-[0.18em] uppercase text-[#71717A]">Official organizer</span>
+
+            <div className="flex items-center gap-4 mt-2">
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#121212] border border-white/10 text-xs text-[#A1A1AA]">
+                <img
+                  src="/assets/infinity-lk-logo.png"
+                  alt="Infinity LK Esports"
+                  className="w-4 h-4 object-contain rounded-sm"
+                />
+                <span className="font-semibold text-white">INFINITY LK</span>
+                <span className="text-[10px] text-[#A1A1AA]">OFFICIAL ORGANIZER</span>
+              </div>
             </div>
           </div>
 
-          {/* Navigation */}
-          <div className="lg:col-span-3 flex flex-col gap-5">
-            <h4 className="font-tech text-[11px] font-bold uppercase tracking-[0.28em] text-[#E63946]">NAVIGATE</h4>
-            <nav aria-label="Footer Navigation" className="grid grid-cols-2 lg:grid-cols-1 gap-x-6 gap-y-3">
-              {LINKS.map((item) => (
+          {/* Quick Navigation Column (3 cols) */}
+          <div className="lg:col-span-3 flex flex-col gap-4">
+            <h4 className="text-xs font-bold uppercase tracking-widest text-[#FFFFFF] font-display">
+              NAVIGATION
+            </h4>
+            <nav aria-label="Footer Navigation" className="flex flex-col gap-2.5">
+              {(
+                [
+                  { key: 'HOME', label: 'HOME' },
+                  { key: 'MATCHES', label: 'MATCHES' },
+                  { key: 'BRACKETS', label: 'BRACKETS' },
+                  { key: 'STANDINGS', label: 'STANDINGS' },
+                  { key: 'RULES', label: 'RULES' },
+                  { key: 'REGISTER', label: 'REGISTER' },
+                  { key: 'ADMIN', label: 'ADMIN PORTAL' },
+                ] as const
+              ).map((item) => (
                 <button
                   key={item.key}
                   type="button"
                   onClick={() => handleNav(item.key)}
-                  className="group inline-flex items-center gap-2 text-left font-tech text-sm font-semibold uppercase tracking-[0.16em] text-[#A1A1AA] hover:text-white transition-colors"
+                  className={`text-sm transition-colors text-left select-none uppercase tracking-wider font-medium ${
+                    item.key === 'ADMIN'
+                      ? 'text-[#E63946] hover:text-white font-bold'
+                      : 'text-[#A1A1AA] hover:text-white'
+                  }`}
                 >
-                  <span className="h-px w-0 bg-[#E63946] group-hover:w-4 transition-all duration-300" />
                   {item.label}
                 </button>
               ))}
-              <button
-                type="button"
-                onClick={() => handleNav('ADMIN')}
-                className="inline-flex items-center gap-1.5 text-left font-tech text-sm font-bold uppercase tracking-[0.16em] text-[#E63946] hover:text-white transition-colors"
-              >
-                Admin portal <ArrowUpRight className="w-3.5 h-3.5" />
-              </button>
             </nav>
           </div>
 
-          {/* Info */}
-          <div className="lg:col-span-4 flex flex-col gap-5">
-            <h4 className="font-tech text-[11px] font-bold uppercase tracking-[0.28em] text-[#E63946]">THE TOURNAMENT</h4>
-            <div className="flex flex-col gap-4">
-              {[
-                { icon: Trophy, title: 'Title game', text: 'Mobile Legends: Bang Bang — 5v5 competitive' },
-                { icon: Swords, title: 'Format', text: '4 groups • Knockouts • Double-elimination Final Four • BO5 Grand Final' },
-                { icon: ShieldCheck, title: 'Fair play', text: 'Verified IDs, anti-cheat enforcement and official referees' },
-              ].map(({ icon: Icon, title, text }) => (
-                <div key={title} className="flex items-start gap-3">
-                  <span className="mt-0.5 w-8 h-8 shrink-0 border border-[#E63946]/40 flex items-center justify-center">
-                    <Icon className="w-4 h-4 text-[#E63946]" />
-                  </span>
-                  <div>
-                    <span className="block font-tech text-xs font-bold uppercase tracking-[0.18em] text-white">{title}</span>
-                    <span className="font-tech text-sm text-[#A1A1AA]">{text}</span>
-                  </div>
+          {/* Tournament Information Column (4 cols) */}
+          <div className="lg:col-span-4 flex flex-col gap-4">
+            <h4 className="text-xs font-bold uppercase tracking-widest text-[#FFFFFF] font-display">
+              TOURNAMENT INFORMATION
+            </h4>
+            <div className="flex flex-col gap-3 text-sm text-[#A1A1AA]">
+              <div className="flex items-start gap-2.5">
+                <Trophy className="w-4 h-4 text-[#E63946] shrink-0 mt-0.5" />
+                <div>
+                  <span className="text-white font-medium block">Title Game</span>
+                  <span>Mobile Legends: Bang Bang (MLBB 5v5 Competitive)</span>
                 </div>
-              ))}
+              </div>
+
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-[#E63946] shrink-0 mt-0.5" />
+                <div>
+                  <span className="text-white font-medium block">Fair Play Standard</span>
+                  <span>Anti-cheat enforcement, verified IDs & official referee monitoring</span>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-2.5">
+                <Sparkles className="w-4 h-4 text-[#E63946] shrink-0 mt-0.5" />
+                <div>
+                  <span className="text-white font-medium block">Tournament Stage</span>
+                  <span className="text-[#E63946] font-semibold">Part 1: Architecture & Design System Active</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 font-tech text-[11px] tracking-[0.14em] uppercase text-[#71717A]">
+        {/* Copyright & Disclaimer */}
+        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#71717A]">
           <p>© 2026 Infinity LK Esports. All rights reserved.</p>
-          <p className="text-center sm:text-right normal-case tracking-wide">
-            Independent tournament. Mobile Legends: Bang Bang is a trademark of Moonton.
+          <p className="text-center sm:text-right">
+            WHISPERS OF WAR is an independent competitive esports tournament by Infinity LK Esports.
           </p>
         </div>
       </div>

@@ -5,6 +5,4 @@ export * from './StandingsView';
 export * from './RulesView';
 export * from './RegisterTeaserView';
 export * from './RegisterView';
-export * from './TeamsView';
-export * from './TeamDetailsView';
 

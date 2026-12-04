@@ -5,20 +5,14 @@
 
 import { RegistrationFormData, RegistrationResult, TournamentCapacity } from '@/types';
 import { TOURNAMENT_CONFIG } from '@/lib/tournament';
-import {
-  generateRegistrationReceivedEmail,
-  generateAdminAlertEmail,
-  recordOutboxEmail,
-  dispatchEmailNotification,
-} from '@/lib/email';
-import { safeSetItem, safeGetItem } from '@/lib/storage/quotaManager';
 
-// Read from client-side environment variables safely
+// Read from client-side environment variables safely, with production Web App default
 const metaEnv = (import.meta as unknown as { env?: Record<string, string> }).env;
 const APPS_SCRIPT_URL =
   metaEnv?.VITE_GOOGLE_APPS_SCRIPT_URL ||
   (typeof process !== 'undefined' ? process.env?.NEXT_PUBLIC_GOOGLE_APPS_SCRIPT_URL : '') ||
-  '';
+  'https://script.google.com/macros/s/AKfycbyBNKUGMZK2EEzuphOJE74ntBlkkCTiFxl0AOvwvq10luO6GpAvsu5yakDjMdTjAx8u/exec';
+
 
 const LOCAL_STORAGE_REG_KEY = 'wow_registered_teams';
 
@@ -90,9 +84,7 @@ export async function getTournamentCapacity(): Promise<TournamentCapacity> {
   let dynamicOpen = true;
 
   try {
-    const rawSettings =
-      localStorage.getItem('wow_tournament_settings_v1') ||
-      localStorage.getItem('wow_admin_settings');
+    const rawSettings = localStorage.getItem('wow_admin_settings');
     if (rawSettings) {
       const parsed = JSON.parse(rawSettings);
       if (parsed.teamLimit) dynamicLimit = Number(parsed.teamLimit);
@@ -102,41 +94,29 @@ export async function getTournamentCapacity(): Promise<TournamentCapacity> {
     // Ignore fallback
   }
 
-  // Check local registrations count:
-  // Approved teams count towards tournament slots (16 teams).
-  // Total applications are accepted with a queue/overflow buffer (up to 32 squads) so admin can reject/approve as needed.
-  let approvedCount = 0;
-  let totalSubmissions = 0;
+  // Check local registrations count
+  let localCount = 0;
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_REG_KEY);
     if (raw) {
       const list = JSON.parse(raw);
-      if (Array.isArray(list)) {
-        approvedCount = list.filter((t: { status?: string }) => t.status === 'APPROVED').length;
-        totalSubmissions = list.filter((t: { status?: string }) => t.status !== 'REJECTED' && t.status !== 'DISQUALIFIED').length;
-      }
+      if (Array.isArray(list)) localCount = list.length;
     }
   } catch {
-    approvedCount = 0;
-    totalSubmissions = 0;
+    localCount = 0;
   }
 
-  // Registration closes once 16 teams are APPROVED (or if explicitly closed by admin)
-  // Submissions beyond 16 are allowed until 16 teams are approved
-  const isApprovedFull = approvedCount >= dynamicLimit;
-  const isFull = !dynamicOpen || isApprovedFull;
+  const isFull = !dynamicOpen || localCount >= dynamicLimit;
   return {
     limit: dynamicLimit,
-    approvedCount,
-    registeredCount: totalSubmissions,
-    totalSubmissionsCount: totalSubmissions,
+    registeredCount: localCount,
     isFull,
-    remainingSlots: Math.max(0, dynamicLimit - approvedCount),
+    remainingSlots: dynamicOpen ? Math.max(0, dynamicLimit - localCount) : 0,
   };
 }
 
 /**
- * Submit Team Registration with robust stability & automatic email notifications
+ * Submit Team Registration to Google Apps Script Web App
  */
 export async function submitTeamRegistration(
   formData: RegistrationFormData
@@ -161,82 +141,43 @@ export async function submitTeamRegistration(
     return { success: false, errorCode: 'MISSING_LOGO', message: 'Team Logo is required for tournament broadcasts.' };
   }
 
-  // Main 5 players are mandatory. Substitutes are optional (up to 2).
-  if (!formData.players || formData.players.length < 5) {
+  // Exactly 7 players required (5 main + 2 subs)
+  if (!formData.players || formData.players.length !== 7) {
     return {
       success: false,
       errorCode: 'INVALID_ROSTER_SIZE',
-      message: 'The tournament roster requires the 5 starting main players (Captain + 4 Main Starters).',
+      message: 'The tournament roster requires exactly 5 main players and 2 substitutes.',
     };
-  }
-
-  // Check super admin settings for whether player photos are required
-  let isPhotoRequired = false;
-  if (typeof window !== 'undefined') {
-    try {
-      const rawSettings = localStorage.getItem('wow_tournament_settings_v1');
-      if (rawSettings) {
-        const parsed = JSON.parse(rawSettings);
-        if (parsed.requirePlayerPhotos === true) isPhotoRequired = true;
-      }
-    } catch {
-      // fallback to optional
-    }
   }
 
   // Verify each player & check duplicate MLBB IDs
   const seenMlbbIds = new Set<string>();
   for (let i = 0; i < formData.players.length; i++) {
     const p = formData.players[i];
-    const isMain = i < 5;
     const roleLabel = i === 0 ? 'Player 1 (Captain)' : i < 5 ? `Player ${i + 1}` : `Substitute ${i - 4}`;
 
-    if (isMain) {
-      if (!p.realName?.trim()) {
-        return { success: false, errorCode: 'MISSING_PLAYER_REAL_NAME', message: `${roleLabel} real name is required.` };
-      }
-      if (!p.ign?.trim()) {
-        return { success: false, errorCode: 'MISSING_PLAYER_IGN', message: `${roleLabel} In-Game Name (IGN) is required.` };
-      }
-      if (!p.mlbbId?.trim()) {
-        return { success: false, errorCode: 'MISSING_PLAYER_MLBB_ID', message: `${roleLabel} Mobile Legends ID is required.` };
-      }
-      if (isPhotoRequired && !p.photoBase64 && !(p as any).photoPreviewUrl) {
-        return { success: false, errorCode: 'MISSING_PLAYER_PHOTO', message: `${roleLabel} photo upload is required by tournament admin.` };
-      }
-    } else {
-      // Substitute is optional: only validate if any field is filled
-      const hasAnyField = p.realName?.trim() || p.ign?.trim() || p.mlbbId?.trim() || p.photoBase64;
-      if (hasAnyField) {
-        if (!p.realName?.trim()) {
-          return { success: false, errorCode: 'MISSING_PLAYER_REAL_NAME', message: `${roleLabel} real name is required if adding a substitute.` };
-        }
-        if (!p.ign?.trim()) {
-          return { success: false, errorCode: 'MISSING_PLAYER_IGN', message: `${roleLabel} In-Game Name (IGN) is required if adding a substitute.` };
-        }
-        if (!p.mlbbId?.trim()) {
-          return { success: false, errorCode: 'MISSING_PLAYER_MLBB_ID', message: `${roleLabel} Mobile Legends ID is required if adding a substitute.` };
-        }
-        if (isPhotoRequired && !p.photoBase64 && !(p as any).photoPreviewUrl) {
-          return { success: false, errorCode: 'MISSING_PLAYER_PHOTO', message: `${roleLabel} photo upload is required by tournament admin.` };
-        }
-      }
+    if (!p.realName?.trim()) {
+      return { success: false, errorCode: 'MISSING_PLAYER_REAL_NAME', message: `${roleLabel} real name is required.` };
+    }
+    if (!p.ign?.trim()) {
+      return { success: false, errorCode: 'MISSING_PLAYER_IGN', message: `${roleLabel} In-Game Name (IGN) is required.` };
+    }
+    if (!p.mlbbId?.trim()) {
+      return { success: false, errorCode: 'MISSING_PLAYER_MLBB_ID', message: `${roleLabel} Mobile Legends ID is required.` };
     }
 
-    if (p.mlbbId?.trim()) {
-      const cleanId = p.mlbbId.trim();
-      if (seenMlbbIds.has(cleanId)) {
-        return {
-          success: false,
-          errorCode: 'DUPLICATE_MLBB_ID',
-          message: `Duplicate MLBB ID detected: ID "${cleanId}" is used by multiple players in your roster. Each player must have a unique account.`,
-        };
-      }
-      seenMlbbIds.add(cleanId);
+    const cleanId = p.mlbbId.trim();
+    if (seenMlbbIds.has(cleanId)) {
+      return {
+        success: false,
+        errorCode: 'DUPLICATE_MLBB_ID',
+        message: `Duplicate MLBB ID detected: ID "${cleanId}" is used by multiple players in your roster. Each player must have a unique account.`,
+      };
     }
+    seenMlbbIds.add(cleanId);
   }
 
-  // 2. Real Backend Submission via Google Apps Script Web App (if configured)
+  // 2. Real Backend Submission via Google Apps Script Web App
   if (APPS_SCRIPT_URL && APPS_SCRIPT_URL.trim().startsWith('http')) {
     try {
       const payload = {
@@ -252,7 +193,6 @@ export async function submitTeamRegistration(
         captainAltPhone: formData.captainAltPhone.trim(),
         players: formData.players.map((p, idx) => ({
           role: idx === 0 ? 'CAPTAIN' : idx < 5 ? 'MEMBER' : 'SUBSTITUTE',
-          lane: p.lane || (idx < 5 ? 'Mid Lane' : 'Substitute'),
           realName: p.realName.trim(),
           ign: p.ign.trim(),
           mlbbId: p.mlbbId.trim(),
@@ -263,8 +203,10 @@ export async function submitTeamRegistration(
       };
 
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 12000);
+      // 35s timeout to allow Drive image upload and Sheets append in Apps Script
+      const timeoutId = setTimeout(() => controller.abort(), 35000);
 
+      // Using text/plain prevents CORS preflight issues on Google Apps Script Web Apps
       const response = await fetch(APPS_SCRIPT_URL, {
         method: 'POST',
         headers: {
@@ -276,128 +218,36 @@ export async function submitTeamRegistration(
 
       clearTimeout(timeoutId);
 
-      if (response.ok) {
-        const json: RegistrationResult = await response.json();
-        if (json.success) {
-          const actualRegId = json.registrationId || 'WOW-' + Date.now();
-          const submittedAt = new Date().toISOString();
-
-          // Sync into local tournament registrations store so Admin Panel sees it immediately
-          try {
-            let existingList: any[] = [];
-            const raw = localStorage.getItem(LOCAL_STORAGE_REG_KEY);
-            if (raw) {
-              try {
-                existingList = JSON.parse(raw);
-              } catch {
-                existingList = [];
-              }
-            }
-            const appScriptRecord = {
-              registrationId: actualRegId,
-              teamName: formData.teamName.trim(),
-              clanName: formData.clanName?.trim() || '',
-              logoUrl: formData.teamLogoBase64 || '',
-              teamLogoBase64: formData.teamLogoBase64 || '',
-              captainName: formData.captainName.trim(),
-              captainEmail: formData.captainEmail.trim(),
-              captainPhone: formData.captainPhone.trim(),
-              captainAltPhone: formData.captainAltPhone.trim(),
-              status: 'UNDER_REVIEW',
-              submittedAt,
-              registrationTime: new Date().toLocaleString('en-US', {
-                month: 'short',
-                day: 'numeric',
-                year: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-              }),
-              players: formData.players.map((p, idx) => ({
-                role: idx === 0 ? 'CAPTAIN' : idx < 5 ? 'MEMBER' : 'SUBSTITUTE',
-                lane: p.lane || (idx === 0 ? 'Gold Lane' : idx === 1 ? 'EXP Lane' : idx === 2 ? 'Mid Lane' : idx === 3 ? 'Roamer' : idx === 4 ? 'Jungler' : 'Substitute'),
-                realName: p.realName.trim(),
-                ign: p.ign.trim(),
-                mlbbId: p.mlbbId.trim(),
-              })),
-            };
-
-            const existingIndex = existingList.findIndex(
-              (r) => r.registrationId === actualRegId ||
-                     (r.teamName && r.teamName.toLowerCase() === formData.teamName.trim().toLowerCase() &&
-                      r.captainEmail && r.captainEmail.toLowerCase() === formData.captainEmail.trim().toLowerCase())
-            );
-
-            if (existingIndex !== -1) {
-              existingList[existingIndex] = { ...existingList[existingIndex], ...appScriptRecord };
-            } else {
-              existingList.push(appScriptRecord);
-            }
-
-            safeSetItem(LOCAL_STORAGE_REG_KEY, JSON.stringify(existingList));
-
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('wow_registrations_updated'));
-              window.dispatchEvent(new CustomEvent('wow_admin_state_changed'));
-              window.dispatchEvent(new CustomEvent('wow_admin_state_change'));
-              window.dispatchEvent(new Event('storage'));
-            }
-          } catch (storageErr) {
-            console.warn('Sync to local admin store warning:', storageErr);
-          }
-
-          // Record successfully dispatched emails from Apps Script to the Admin Outbox
-          const emailData = generateRegistrationReceivedEmail({
-            captainName: formData.captainName.trim(),
-            captainEmail: formData.captainEmail.trim(),
-            teamName: formData.teamName.trim(),
-            registrationId: actualRegId,
-          });
-
-          // 1. Captain Under Review Confirmation
-          recordOutboxEmail({
-            to: formData.captainEmail.trim(),
-            subject: emailData.subject,
-            type: 'SUBMISSION_RECEIVED',
-            teamName: formData.teamName.trim(),
-            registrationId: actualRegId,
-            htmlContent: emailData.htmlContent,
-            status: 'SENT',
-          });
-
-          // 2. Admin Alert Record
-          const adminNotice = generateAdminAlertEmail({
-            subject: `New Whispers of War Registration — ${formData.teamName.trim()}`,
-            title: 'NEW SQUAD REGISTRATION SUBMITTED',
-            lines: [
-              `Registration ID: ${actualRegId}`,
-              `Team Name: ${formData.teamName.trim()}`,
-              `Captain: ${formData.captainName.trim()} (${formData.captainEmail.trim()})`,
-              `Captain Phone: ${formData.captainPhone.trim()}`,
-              `Roster Size: ${formData.players.length} Players`,
-              `Status: UNDER REVIEW (Dispatched via Apps Script)`,
-            ],
-          });
-          recordOutboxEmail({
-            to: adminNotice.to,
-            subject: adminNotice.subject,
-            type: 'ANNOUNCEMENT',
-            teamName: formData.teamName.trim(),
-            registrationId: actualRegId,
-            htmlContent: adminNotice.htmlContent,
-            status: 'SENT',
-          });
-
-          return json;
-        }
+      if (!response.ok) {
+        throw new Error(`Server returned HTTP status ${response.status}`);
       }
+
+      const json: RegistrationResult = await response.json();
+      if (!json.success) {
+        return {
+          success: false,
+          errorCode: json.errorCode || 'BACKEND_ERROR',
+          message: json.message || 'The registration was rejected by the tournament server.',
+        };
+      }
+
+      return json;
     } catch (networkErr: unknown) {
-      console.warn('Google Apps Script request bypassed or timed out, preserving registration in reliable local store:', networkErr);
-      // Fall through to seamless local persistence to prevent page crash!
+      const err = networkErr as Error;
+      console.error('Google Apps Script request error:', err);
+      // Return structured friendly error without crashing
+      return {
+        success: false,
+        errorCode: 'NETWORK_OR_SERVER_ERROR',
+        message:
+          'Unable to reach the tournament registration server. Please check your internet connection or try again in a few moments.',
+      };
     }
   }
 
-  // 3. Robust Client-Side Persistent Execution (Guarantees zero crashes & 100% submission stability)
-  await new Promise((resolve) => setTimeout(resolve, 600));
+  // 3. Simulated Mock Mode (When VITE_GOOGLE_APPS_SCRIPT_URL is not configured yet in local/preview)
+  // This guarantees the frontend NEVER crashes and allows full testing with realistic behavior!
+  await new Promise((resolve) => setTimeout(resolve, 1400)); // Realistic network latency simulation
 
   // Read existing mock registrations from localStorage
   let registeredList: any[] = [];
@@ -412,9 +262,7 @@ export async function submitTeamRegistration(
   let teamLimit = TOURNAMENT_CONFIG.formatConfig.teamsCount || 16;
   let isRegistrationOpen = true;
   try {
-    const rawSettings =
-      localStorage.getItem('wow_tournament_settings_v1') ||
-      localStorage.getItem('wow_admin_settings');
+    const rawSettings = localStorage.getItem('wow_admin_settings');
     if (rawSettings) {
       const parsed = JSON.parse(rawSettings);
       if (parsed.teamLimit) teamLimit = Number(parsed.teamLimit);
@@ -428,27 +276,23 @@ export async function submitTeamRegistration(
     return {
       success: false,
       errorCode: 'REGISTRATION_CLOSED',
-      message: 'Registration Closed — Maximum Teams Reached',
+      message: 'Tournament registration has been officially closed by tournament administration.',
     };
   }
 
-  const approvedCountInStore = registeredList.filter((item) => item.status === 'APPROVED').length;
-  // Registration is closed once 16 teams are APPROVED. Submissions beyond 16 are accepted if fewer than 16 are approved.
-  if (approvedCountInStore >= teamLimit) {
+  if (registeredList.length >= teamLimit) {
     return {
       success: false,
       errorCode: 'TOURNAMENT_FULL',
-      message: `Registration Closed — All ${teamLimit} tournament slots have been filled.`,
+      message: `Tournament capacity has been reached (${teamLimit} teams registered). Registration is now closed.`,
     };
   }
 
-  // Check duplicate team name or email in local preview (excluding rejected and disqualified registrations)
+  // Check duplicate team name or email in local preview
   const duplicate = registeredList.find(
     (item) =>
-      item.status !== 'REJECTED' &&
-      item.status !== 'DISQUALIFIED' &&
-      (item.teamName?.toLowerCase() === formData.teamName.trim().toLowerCase() ||
-        item.captainEmail?.toLowerCase() === formData.captainEmail.trim().toLowerCase())
+      item.teamName.toLowerCase() === formData.teamName.toLowerCase() ||
+      item.captainEmail.toLowerCase() === formData.captainEmail.toLowerCase()
   );
   if (duplicate) {
     return {
@@ -458,10 +302,9 @@ export async function submitTeamRegistration(
     };
   }
 
-  // Check duplicate MLBB ID across previously registered teams (excluding rejected and disqualified teams)
+  // Check duplicate MLBB ID across previously registered teams
   const incomingIds = new Set(formData.players.map((p) => p.mlbbId.trim().toLowerCase()));
   for (const existingTeam of registeredList) {
-    if (existingTeam.status === 'REJECTED' || existingTeam.status === 'DISQUALIFIED') continue;
     if (existingTeam.players && Array.isArray(existingTeam.players)) {
       for (const p of existingTeam.players) {
         if (p.mlbbId && incomingIds.has(p.mlbbId.trim().toLowerCase())) {
@@ -475,113 +318,36 @@ export async function submitTeamRegistration(
     }
   }
 
-  // Generate ID: WOW-2026-001 ensuring true uniqueness
+  // Generate ID: WOW-2026-001
   const currentYear = new Date().getFullYear();
-  let nextSeq = registeredList.length + 1;
-  let candidateId = `WOW-${currentYear}-${String(nextSeq).padStart(3, '0')}`;
-  while (registeredList.some((r) => r.registrationId === candidateId)) {
-    nextSeq++;
-    candidateId = `WOW-${currentYear}-${String(nextSeq).padStart(3, '0')}`;
-  }
-  const registrationId = candidateId;
+  const nextSeq = registeredList.length + 1;
+  const registrationId = `WOW-${currentYear}-${String(nextSeq).padStart(3, '0')}`;
   const submittedAt = new Date().toISOString();
 
-  // Save to local storage with full logo & lane roles
+  // Save to local storage
   const record = {
     registrationId,
-    teamName: formData.teamName.trim(),
-    clanName: formData.clanName?.trim() || '',
-    logoUrl: formData.teamLogoBase64 || '',
-    teamLogoBase64: formData.teamLogoBase64 || '',
-    captainName: formData.captainName.trim(),
-    captainEmail: formData.captainEmail.trim(),
-    captainPhone: formData.captainPhone.trim(),
-    captainAltPhone: formData.captainAltPhone.trim(),
+    teamName: formData.teamName,
+    clanName: formData.clanName || '',
+    captainName: formData.captainName,
+    captainEmail: formData.captainEmail,
+    captainPhone: formData.captainPhone,
+    captainAltPhone: formData.captainAltPhone,
     status: 'UNDER_REVIEW',
     submittedAt,
-    registrationTime: new Date().toLocaleString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    }),
     players: formData.players.map((p, idx) => ({
       role: idx === 0 ? 'CAPTAIN' : idx < 5 ? 'MEMBER' : 'SUBSTITUTE',
-      lane: p.lane || (idx === 0 ? 'Gold Lane' : idx === 1 ? 'EXP Lane' : idx === 2 ? 'Mid Lane' : idx === 3 ? 'Roamer' : idx === 4 ? 'Jungler' : 'Substitute'),
-      realName: p.realName.trim(),
-      ign: p.ign.trim(),
-      mlbbId: p.mlbbId.trim(),
+      realName: p.realName,
+      ign: p.ign,
+      mlbbId: p.mlbbId,
     })),
   };
-
-  const existingTeamIndex = registeredList.findIndex(
-    (r) => r.registrationId === registrationId ||
-           (r.teamName && r.teamName.toLowerCase() === formData.teamName.trim().toLowerCase() &&
-            r.captainEmail && r.captainEmail.toLowerCase() === formData.captainEmail.trim().toLowerCase())
-  );
-
-  if (existingTeamIndex !== -1) {
-    registeredList[existingTeamIndex] = record;
-  } else {
-    registeredList.push(record);
-  }
-
+  registeredList.push(record);
   try {
-    safeSetItem(LOCAL_STORAGE_REG_KEY, JSON.stringify(registeredList));
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('wow_registrations_updated'));
-      window.dispatchEvent(new CustomEvent('wow_admin_state_changed'));
-      window.dispatchEvent(new CustomEvent('wow_admin_state_change'));
-      window.dispatchEvent(new Event('storage'));
-    }
+    localStorage.setItem(LOCAL_STORAGE_REG_KEY, JSON.stringify(registeredList));
   } catch (storageErr) {
-    console.warn('Storage save notice:', storageErr);
+    console.warn('LocalStorage save notice:', storageErr);
   }
-
-  // 1. Dispatch Registration Received Email notification to Captain
-  const captainEmailAddress = formData.captainEmail.trim();
-  const emailNotice = generateRegistrationReceivedEmail({
-    captainName: formData.captainName.trim(),
-    captainEmail: captainEmailAddress,
-    teamName: formData.teamName.trim(),
-    registrationId,
-  });
-  dispatchEmailNotification({
-    to: captainEmailAddress,
-    subject: emailNotice.subject,
-    htmlContent: emailNotice.htmlContent,
-    textContent: emailNotice.textContent,
-    type: 'RECEIVED',
-    teamName: formData.teamName.trim(),
-    registrationId,
-    eventId: `REGISTRATION_RECEIVED:${registrationId}:${captainEmailAddress}`,
-  });
-
-  // 2. Dispatch New Registration Notification to Admin
-  const adminAlert = generateAdminAlertEmail({
-    subject: `New Whispers of War Registration — ${formData.teamName.trim()}`,
-    title: 'NEW SQUAD REGISTRATION SUBMITTED',
-    lines: [
-      `Registration ID: ${registrationId}`,
-      `Team Name: ${formData.teamName.trim()}`,
-      `Captain: ${formData.captainName.trim()} (${captainEmailAddress})`,
-      `Captain Phone: ${formData.captainPhone.trim()}`,
-      `Roster Count: ${formData.players.length} Players`,
-      `Submission Time: ${submittedAt}`,
-      `Status: UNDER REVIEW (Stored in Tournament Database)`,
-    ],
-  });
-  dispatchEmailNotification({
-    to: adminAlert.to,
-    subject: adminAlert.subject,
-    htmlContent: adminAlert.htmlContent,
-    textContent: adminAlert.textContent,
-    type: 'ADMIN_ALERT',
-    teamName: formData.teamName.trim(),
-    registrationId,
-    eventId: `REGISTRATION_ADMIN:${registrationId}`,
-  });
 
   return {
     success: true,

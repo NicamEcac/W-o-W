@@ -34,11 +34,11 @@ export const AdminAuditView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/[0.08] pb-5">
         <div>
           <div className="flex items-center gap-2">
-            <span className="font-tech text-[10px] uppercase font-bold tracking-[0.26em] text-white bg-[#E11D2E] pl-2.5 pr-4 py-1 clip-slant">
+            <span className="text-[10px] uppercase font-bold tracking-widest px-2 py-0.5 rounded bg-[#C1121F]/20 text-[#E63946] border border-[#C1121F]/30">
               AUDIT COMPLIANCE TRAIL
             </span>
           </div>
-          <h1 className="font-impact text-4xl sm:text-5xl uppercase leading-[0.95] text-white mt-1">
+          <h1 className="text-xl sm:text-2xl font-black uppercase tracking-wider font-display text-white mt-1">
             Administrative Audit Log
           </h1>
           <p className="text-xs text-[#A1A1AA] mt-0.5">
@@ -103,7 +103,7 @@ export const AdminAuditView: React.FC = () => {
             No audit records matching criteria.
           </div>
         ) : (
-          filteredLogs.map((log, idx) => {
+          filteredLogs.map((log) => {
             const isMatchChange =
               log.action === 'UPDATE_MATCH_RESULT' || log.action === 'WALKOVER_DECLARED';
             const isApproval = log.action === 'APPROVE_REGISTRATION';
@@ -111,7 +111,7 @@ export const AdminAuditView: React.FC = () => {
 
             return (
               <div
-                key={`${log.id}-${idx}`}
+                key={log.id}
                 className="p-4 rounded-2xl bg-[#0C0C0C] border border-white/[0.06] hover:border-white/15 transition-all text-xs space-y-2.5"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/[0.04] pb-2.5">
