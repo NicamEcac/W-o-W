@@ -1,11 +1,20 @@
 import React, { useState, useEffect } from 'react';
-import { Clock, Calendar, AlertCircle } from 'lucide-react';
+import { Clock, Calendar } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { TOURNAMENT_CONFIG } from '@/lib/tournament';
+import { ArrowButton } from '@/components/ui/ArrowButton';
 
 export interface TournamentCountdownProps {
   targetDate?: string | Date | null;
   className?: string;
+  /** 'kickoff' counts down to the first match; 'registration' counts down to registration closing */
+  mode?: 'kickoff' | 'registration';
+  /** Registration mode: open team slots */
+  slotsLeft?: number;
+  /** Registration mode: total team slots */
+  slotLimit?: number;
+  /** Registration mode: register button action */
+  onRegister?: () => void;
 }
 
 interface TimeRemaining {
@@ -17,10 +26,37 @@ interface TimeRemaining {
   isValid: boolean;
 }
 
+const Shell: React.FC<{ id: string; children: React.ReactNode; live?: boolean; className?: string }> = ({ id, children, live, className }) => (
+  <div
+    id={id}
+    className={cn(
+      'relative w-full overflow-hidden border bg-[#080808]',
+      live ? 'border-[#E63946]/40' : 'border-white/[0.09]',
+      className
+    )}
+  >
+    <div aria-hidden="true" className="absolute inset-0 bg-tech-grid opacity-50" />
+    <div aria-hidden="true" className="absolute -left-10 top-0 bottom-0 w-[38%] bg-gradient-to-r from-[#E11D2E]/25 to-transparent [clip-path:polygon(0_0,100%_0,70%_100%,0_100%)]" />
+    <img
+      src="/assets/brand/wow-mark.png"
+      alt=""
+      aria-hidden="true"
+      className="absolute -right-6 -top-10 h-[180%] w-auto opacity-[0.06] rotate-[10deg] pointer-events-none"
+    />
+    <div className="relative flex flex-col lg:flex-row lg:items-center gap-6 lg:gap-10 p-6 sm:p-8 lg:px-10">{children}</div>
+  </div>
+);
+
+
 export const TournamentCountdown: React.FC<TournamentCountdownProps> = ({
   targetDate = TOURNAMENT_CONFIG.dates.tournamentStart,
   className,
+  mode = 'kickoff',
+  slotsLeft,
+  slotLimit,
+  onRegister,
 }) => {
+  const isReg = mode === 'registration';
   const calculateTimeRemaining = (): TimeRemaining => {
     if (!targetDate) {
       return { days: 0, hours: 0, minutes: 0, seconds: 0, isPast: false, isValid: false };
@@ -59,57 +95,90 @@ export const TournamentCountdown: React.FC<TournamentCountdownProps> = ({
     return () => clearInterval(interval);
   }, [targetDate]);
 
-  // Graceful placeholder when no date is configured or date is invalid
+  const kickoffLabel = (() => {
+    if (!targetDate) return '';
+    const d = new Date(targetDate as string | Date);
+    if (isNaN(d.getTime())) return '';
+    const date = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Colombo' });
+    const t = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' });
+    return `${date} • ${t} SLST`.toUpperCase();
+  })();
+
+  const slotsLine =
+    typeof slotsLeft === 'number' && typeof slotLimit === 'number'
+      ? slotsLeft > 0
+        ? `${slotsLeft} of ${slotLimit} team slots left`
+        : 'All team slots are filled'
+      : null;
+
+  const registerButton = isReg && onRegister && (
+    <ArrowButton size="md" onClick={onRegister} className="shrink-0">
+      REGISTER NOW
+    </ArrowButton>
+  );
+
+  // No date configured
   if (!time.isValid) {
     return (
-      <div
-        id="tournament-countdown-placeholder"
-        className={cn(
-          'w-full max-w-3xl mx-auto rounded-2xl bg-[#0B0B0B]/90 border border-white/[0.08] p-6 sm:p-8 backdrop-blur-md text-center shadow-[0_10px_30px_rgba(0,0,0,0.5)]',
-          className
-        )}
-      >
-        <div className="flex flex-col items-center justify-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-[#121212] border border-white/10 flex items-center justify-center text-[#A1A1AA]">
-            <Calendar className="w-5 h-5" />
+      <Shell id={isReg ? 'registration-countdown-placeholder' : 'tournament-countdown-placeholder'} className={className}>
+        <div className="flex-1 flex items-center gap-4">
+          <Calendar className="w-6 h-6 text-[#E63946] shrink-0" />
+          <div>
+            <p className="font-tech text-[11px] font-bold tracking-[0.28em] uppercase text-[#E63946]">
+              {isReg ? 'REGISTRATION OPEN' : 'KICKOFF COUNTDOWN'}
+            </p>
+            <p className="font-impact text-3xl sm:text-4xl uppercase text-white mt-1">
+              {isReg ? 'SECURE YOUR SLOT' : 'SCHEDULE ANNOUNCEMENT SOON'}
+            </p>
+            <p className="font-tech text-sm text-[#A1A1AA] mt-1 tracking-wide">
+              {isReg
+                ? [slotsLine, 'Closing date to be announced.'].filter(Boolean).join(' · ')
+                : 'The kickoff date will be announced when registrations close.'}
+            </p>
           </div>
-          <p className="text-xs uppercase tracking-[0.2em] font-semibold text-[#A1A1AA]">
-            KICKOFF COUNTDOWN
-          </p>
-          <div className="text-xl sm:text-2xl font-bold font-display text-white tracking-wide">
-            TOURNAMENT SCHEDULE ANNOUNCEMENT IMMINENT
-          </div>
-          <p className="text-xs text-[#A1A1AA] max-w-md">
-            The official tournament kickoff date will be announced upon conclusion of squad registrations.
-          </p>
         </div>
-      </div>
+        {registerButton}
+      </Shell>
     );
   }
 
-  // Graceful state when tournament has already started
+  // Date has passed
   if (time.isPast) {
-    return (
-      <div
-        id="tournament-countdown-live"
-        className={cn(
-          'w-full max-w-3xl mx-auto rounded-2xl bg-gradient-to-r from-[#0B0B0B] via-[#120507] to-[#0B0B0B] border border-[#C1121F]/40 p-6 sm:p-8 backdrop-blur-md text-center shadow-[0_0_35px_rgba(193,18,31,0.2)]',
-          className
-        )}
-      >
-        <div className="flex flex-col items-center justify-center gap-2">
-          <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-[#C1121F]/20 border border-[#E63946]/40 text-[#E63946] text-xs font-bold uppercase tracking-wider">
-            <span className="w-2 h-2 rounded-full bg-[#E63946] animate-ping" />
-            BATTLE IN PROGRESS
+    if (isReg) {
+      return (
+        <Shell id="registration-countdown-closed" className={className}>
+          <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-8">
+            <span className="inline-flex w-fit items-center gap-2.5 bg-white px-4 py-2 font-tech text-[11px] font-bold tracking-[0.25em] uppercase text-black clip-slant pr-7">
+              REGISTRATION CLOSED
+            </span>
+            <div>
+              <h3 className="font-impact text-3xl sm:text-5xl uppercase text-white leading-none">THE ROSTER IS LOCKED</h3>
+              <p className="font-tech text-sm sm:text-[15px] text-[#A1A1AA] mt-2 tracking-wide">
+                Group draw and match schedule are announced soon.
+              </p>
+            </div>
           </div>
-          <h3 className="text-2xl sm:text-3xl font-extrabold font-display uppercase tracking-wide text-white mt-1">
-            WHISPERS OF WAR IS LIVE
-          </h3>
-          <p className="text-xs sm:text-sm text-[#A1A1AA]">
-            The matches have begun. Check the live schedules and group standings below.
-          </p>
+        </Shell>
+      );
+    }
+    return (
+      <Shell id="tournament-countdown-live" live className={className}>
+        <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-8">
+          <span className="inline-flex w-fit items-center gap-2.5 bg-[#E11D2E] px-4 py-2 font-tech text-[11px] font-bold tracking-[0.25em] uppercase text-white clip-slant pr-7">
+            <span className="relative flex w-2 h-2">
+              <span className="absolute inline-flex h-full w-full rounded-full bg-white opacity-75 animate-ping" />
+              <span className="relative inline-flex w-2 h-2 rounded-full bg-white" />
+            </span>
+            LIVE NOW
+          </span>
+          <div>
+            <h3 className="font-impact text-3xl sm:text-5xl uppercase text-white leading-none">WHISPERS OF WAR IS LIVE</h3>
+            <p className="font-tech text-sm sm:text-[15px] text-[#A1A1AA] mt-2 tracking-wide">
+              The battles have begun. Follow the schedule, standings and brackets below.
+            </p>
+          </div>
         </div>
-      </div>
+      </Shell>
     );
   }
 
@@ -121,52 +190,37 @@ export const TournamentCountdown: React.FC<TournamentCountdownProps> = ({
   ];
 
   return (
-    <div
-      id="tournament-countdown"
-      className={cn(
-        'w-full max-w-3xl mx-auto rounded-2xl bg-[#0B0B0B]/90 border border-white/[0.08] p-5 sm:p-8 backdrop-blur-md relative overflow-hidden shadow-[0_15px_40px_rgba(0,0,0,0.6)]',
-        className
-      )}
-    >
-      {/* Subtle top crimson hairline accent */}
-      <div className="absolute top-0 left-1/4 right-1/4 h-[1px] bg-gradient-to-r from-transparent via-[#E63946]/60 to-transparent" />
-
-      {/* Header bar */}
-      <div className="flex items-center justify-between pb-5 mb-5 border-b border-white/[0.06]">
-        <div className="flex items-center gap-2">
-          <Clock className="w-4 h-4 text-[#E63946]" />
-          <span className="text-xs font-bold uppercase tracking-[0.2em] text-white font-display">
-            TOURNAMENT COUNTDOWN
-          </span>
-        </div>
-        <div className="flex items-center gap-1.5 text-[11px] text-[#A1A1AA] uppercase font-medium">
-          <Calendar className="w-3.5 h-3.5 text-[#C1121F]" />
-          <span>KICKOFF: OCT 20, 2026 • 18:00 SLST</span>
-        </div>
+    <Shell id={isReg ? 'registration-countdown' : 'tournament-countdown'} className={className}>
+      <div className="lg:w-[28%] shrink-0">
+        <p className="flex items-center gap-2 font-tech text-[11px] font-bold tracking-[0.28em] uppercase text-[#E63946]">
+          <Clock className="w-3.5 h-3.5" /> {isReg ? 'REGISTRATION CLOSES IN' : 'KICKOFF IN'}
+        </p>
+        <p className="font-impact text-3xl sm:text-4xl uppercase text-white mt-2 leading-none">
+          {isReg ? 'SECURE YOUR SLOT' : 'THE WAR BEGINS'}
+        </p>
+        {kickoffLabel && (
+          <p className="font-tech text-xs text-[#A1A1AA] mt-2 tracking-[0.16em] uppercase">
+            {isReg ? `Closes ${kickoffLabel}` : kickoffLabel}
+          </p>
+        )}
+        {isReg && slotsLine && (
+          <p className="font-tech text-xs text-white/80 mt-1 tracking-[0.12em] uppercase">{slotsLine}</p>
+        )}
       </div>
-
-      {/* Grid of countdown digits */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-        {units.map((unit) => (
-          <div
-            key={unit.label}
-            className="group relative flex flex-col items-center justify-center p-4 sm:p-5 rounded-xl bg-[#121212] border border-white/[0.06] hover:border-[#C1121F]/40 transition-colors"
-          >
-            {/* Ambient inner soft glow */}
-            <div className="absolute inset-0 rounded-xl bg-gradient-to-b from-[#C1121F]/[0.03] to-transparent pointer-events-none" />
-
-            {/* Numeric display */}
-            <span className="relative z-10 text-3xl sm:text-4xl md:text-5xl font-black font-display text-white tracking-tight leading-none group-hover:text-[#E63946] transition-colors">
+      <div className="flex-1 grid grid-cols-4 gap-2 sm:gap-4">
+        {units.map((unit, i) => (
+          <div key={unit.label} className="relative flex flex-col items-center sm:items-start">
+            {i > 0 && <span aria-hidden="true" className="hidden sm:block absolute -left-2 top-2 bottom-2 w-px bg-white/10" />}
+            <span className="font-impact text-[2.6rem] sm:text-6xl lg:text-7xl leading-none text-white tabular-nums sm:pl-4">
               {String(unit.value).padStart(2, '0')}
             </span>
-
-            {/* Label */}
-            <span className="relative z-10 mt-2 text-[10px] sm:text-[11px] font-bold tracking-[0.25em] text-[#A1A1AA] uppercase leading-none">
+            <span className="mt-2 font-tech text-[9px] sm:text-[11px] font-bold tracking-[0.25em] text-[#8A8A93] uppercase sm:pl-4">
               {unit.label}
             </span>
           </div>
         ))}
       </div>
-    </div>
+      {registerButton}
+    </Shell>
   );
 };

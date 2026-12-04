@@ -23,23 +23,19 @@ export const SectionTitle: React.FC<SectionTitleProps> = ({
   }[align];
 
   return (
-    <div className={cn('flex flex-col gap-2.5 mb-8', alignClass, className)} {...props}>
+    <div className={cn('relative flex flex-col gap-3 mb-10', alignClass, className)} {...props}>
       {badge && (
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider text-[#E63946] bg-[#7F1D1D]/20 border border-[#C1121F]/30">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#E63946] animate-pulse" />
-          {badge}
+        <div className="inline-flex items-center gap-3 font-tech text-[11px] sm:text-xs font-bold uppercase tracking-[0.28em] text-[#E63946]">
+          {align === 'center' && <span className="h-px w-8 sm:w-12 bg-[#E63946]" />}
+          <span>{badge}</span>
+          <span className="h-px w-8 sm:w-14 bg-[#E63946]" />
         </div>
       )}
-      <div className="flex items-center gap-3">
-        {align !== 'center' && (
-          <span className="w-1.5 h-8 bg-[#C1121F] rounded-full shrink-0 shadow-[0_0_12px_rgba(193,18,31,0.6)]" />
-        )}
-        <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-white uppercase font-display">
-          {title}
-        </h2>
-      </div>
+      <h2 className="font-impact uppercase text-white text-[2.4rem] leading-[0.95] sm:text-5xl lg:text-6xl max-w-4xl break-words">
+        {title}
+      </h2>
       {subtitle && (
-        <p className="text-sm sm:text-base text-[#A1A1AA] max-w-2xl leading-relaxed">
+        <p className="font-tech text-sm sm:text-[15px] text-[#A1A1AA] max-w-2xl leading-relaxed tracking-wide">
           {subtitle}
         </p>
       )}

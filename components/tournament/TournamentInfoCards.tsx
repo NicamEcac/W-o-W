@@ -68,24 +68,24 @@ export const TournamentInfoCards: React.FC<TournamentInfoCardsProps> = ({
           <div
             key={card.id}
             id={card.id}
-            className="group relative flex flex-col justify-between p-4 sm:p-5 rounded-xl bg-[#0B0B0B] border border-white/[0.07] hover:border-[#C1121F]/50 transition-all duration-200 hover:-translate-y-0.5"
+            className="group relative overflow-hidden flex flex-col justify-between p-4 sm:p-5 min-h-[150px] bg-[#0A0A0A] border border-white/[0.07] border-t-2 border-t-white/10 hover:border-t-[#E11D2E] hover:bg-[#100607] transition-all duration-200"
           >
             {/* Top icon and label */}
             <div className="flex items-center justify-between mb-3">
-              <span className="text-[10px] font-bold tracking-[0.2em] uppercase text-[#A1A1AA]">
+              <span className="font-tech text-[10px] font-bold tracking-[0.24em] uppercase text-[#E63946]">
                 {card.label}
               </span>
-              <div className="w-8 h-8 rounded-lg bg-[#121212] border border-white/[0.06] flex items-center justify-center text-[#E63946] group-hover:bg-[#C1121F]/10 group-hover:border-[#C1121F]/30 transition-colors">
+              <div className="w-8 h-8 border border-white/10 flex items-center justify-center text-white/60 group-hover:text-white group-hover:bg-[#E11D2E] group-hover:border-[#E11D2E] transition-colors">
                 <Icon className="w-4 h-4" />
               </div>
             </div>
 
             {/* Value & subtext */}
             <div>
-              <h4 className="text-base sm:text-lg font-bold font-display text-white tracking-wide leading-snug group-hover:text-white transition-colors">
+              <h4 className="font-impact text-2xl sm:text-[1.7rem] uppercase text-white leading-[0.95]">
                 {card.value}
               </h4>
-              <p className="mt-1 text-[11px] text-[#A1A1AA] leading-normal line-clamp-2">
+              <p className="mt-2 font-tech text-[11px] text-[#8A8A93] tracking-wide leading-normal line-clamp-2">
                 {card.subtext}
               </p>
             </div>

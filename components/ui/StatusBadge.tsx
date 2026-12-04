@@ -19,22 +19,22 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
     switch (normalized) {
       case 'live':
         return {
-          bg: 'bg-[#7F1D1D]/30 border-[#E63946]/60 text-[#E63946]',
-          dot: 'bg-[#E63946]',
+          bg: 'bg-[#E11D2E] border-[#E11D2E] border-l-white text-white',
+          dot: 'bg-white',
           showPulse: true,
           label: 'LIVE NOW',
         };
       case 'upcoming':
       case 'scheduled':
         return {
-          bg: 'bg-[#451a03]/30 border-[#d97706]/50 text-[#fbbf24]',
+          bg: 'bg-black/60 border-white/12 border-l-[#F59E0B] text-[#FBBF24]',
           dot: 'bg-[#f59e0b]',
           showPulse: false,
           label: 'UPCOMING',
         };
       case 'completed':
         return {
-          bg: 'bg-[#064e3b]/30 border-[#059669]/50 text-[#34d399]',
+          bg: 'bg-black/60 border-white/12 border-l-[#10B981] text-[#34D399]',
           dot: 'bg-[#10b981]',
           showPulse: false,
           label: 'COMPLETED',
@@ -42,7 +42,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
       case 'open':
       case 'registration open':
         return {
-          bg: 'bg-[#7F1D1D]/25 border-[#C1121F]/50 text-[#FFFFFF]',
+          bg: 'bg-black/60 border-white/12 border-l-[#E63946] text-white',
           dot: 'bg-[#E63946]',
           showPulse: true,
           label: 'REGISTRATION OPEN',
@@ -50,21 +50,21 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
       case 'closed':
       case 'registration closed':
         return {
-          bg: 'bg-[#27272a]/40 border-white/10 text-[#A1A1AA]',
+          bg: 'bg-black/60 border-white/10 border-l-[#71717A] text-[#A1A1AA]',
           dot: 'bg-[#71717a]',
           showPulse: false,
           label: 'REGISTRATION CLOSED',
         };
       case 'pending':
         return {
-          bg: 'bg-[#3f3f46]/30 border-white/10 text-[#d4d4d8]',
+          bg: 'bg-black/60 border-white/10 border-l-[#A1A1AA] text-[#D4D4D8]',
           dot: 'bg-[#a1a1aa]',
           showPulse: false,
           label: 'PENDING',
         };
       default:
         return {
-          bg: 'bg-[#181818] border-white/10 text-[#A1A1AA]',
+          bg: 'bg-black/60 border-white/10 text-[#A1A1AA]',
           dot: 'bg-[#71717a]',
           showPulse: false,
           label: status.toUpperCase(),
@@ -77,17 +77,17 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider border whitespace-nowrap select-none',
+        'inline-flex items-center gap-2 px-2.5 py-1 rounded-[2px] font-tech text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.2em] border border-l-2 whitespace-nowrap select-none',
         style.bg,
         className
       )}
       {...props}
     >
-      <span className="relative flex h-2 w-2">
+      <span className="relative flex h-1.5 w-1.5">
         {pulse && style.showPulse && (
           <span className={cn('animate-ping absolute inline-flex h-full w-full rounded-full opacity-75', style.dot)} />
         )}
-        <span className={cn('relative inline-flex rounded-full h-2 w-2', style.dot)} />
+        <span className={cn('relative inline-flex rounded-full h-1.5 w-1.5', style.dot)} />
       </span>
       <span>{style.label}</span>
     </span>

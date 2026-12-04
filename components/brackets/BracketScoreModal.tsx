@@ -20,6 +20,7 @@ import {
   Save,
 } from 'lucide-react';
 import { BracketMatch, BracketMatchStatus } from '@/types/bracket';
+import { useAdminStore } from '@/lib/admin/adminStore';
 import { cn } from '@/lib/utils';
 
 export interface BracketScoreModalProps {
@@ -52,19 +53,22 @@ export const BracketScoreModal: React.FC<BracketScoreModalProps> = ({
   const [scheduledDate, setScheduledDate] = useState<string>('');
   const [scheduledTime, setScheduledTime] = useState<string>('');
 
+  const { role } = useAdminStore();
+  const isAdmin = Boolean(role === 'SUPER_ADMIN' || role === 'MATCH_ADMIN');
+
   useEffect(() => {
     if (match) {
-      setScoreA(match.scoreA);
-      setScoreB(match.scoreB);
-      setStatus(match.status);
+      setScoreA(typeof match.scoreA === 'number' ? match.scoreA : 0);
+      setScoreB(typeof match.scoreB === 'number' ? match.scoreB : 0);
+      setStatus(match.status || 'UPCOMING');
       setIsWalkover(!!match.isWalkover);
       setWalkoverWinnerId(match.walkoverWinnerId || '');
-      setScheduledDate(match.date);
-      setScheduledTime(match.time);
+      setScheduledDate(match.date || '');
+      setScheduledTime(match.time || '');
     }
   }, [match]);
 
-  if (!isOpen || !match) return null;
+  if (!isOpen || !match || !isAdmin) return null;
 
   const handleApplyPreset = (
     sA: number,
@@ -87,8 +91,8 @@ export const BracketScoreModal: React.FC<BracketScoreModalProps> = ({
 
   const handleSave = () => {
     onSaveResult(match.id, scoreA, scoreB, status, isWalkover, walkoverWinnerId);
-    if (scheduledDate !== match.date || scheduledTime !== match.time) {
-      onSaveSchedule(match.id, scheduledDate, scheduledTime);
+    if (scheduledDate || scheduledTime) {
+      onSaveSchedule(match.id, scheduledDate || match.date, scheduledTime || match.time);
     }
     onClose();
   };
@@ -285,7 +289,7 @@ export const BracketScoreModal: React.FC<BracketScoreModalProps> = ({
               <label className="text-[11px] text-[#71717A] block mb-1">Date</label>
               <input
                 type="text"
-                value={scheduledDate}
+                value={scheduledDate || ''}
                 onChange={(e) => setScheduledDate(e.target.value)}
                 placeholder="OCT 01, 2026"
                 className="w-full bg-[#161616] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#E63946]"
@@ -295,7 +299,7 @@ export const BracketScoreModal: React.FC<BracketScoreModalProps> = ({
               <label className="text-[11px] text-[#71717A] block mb-1">Time</label>
               <input
                 type="text"
-                value={scheduledTime}
+                value={scheduledTime || ''}
                 onChange={(e) => setScheduledTime(e.target.value)}
                 placeholder="17:00"
                 className="w-full bg-[#161616] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#E63946]"

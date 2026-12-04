@@ -4,282 +4,518 @@
  * Enforces Requirements 10 (Rejection) and 11 (Approval).
  */
 
-import { EmailLogEntry } from '@/types/admin';
+import { EmailLogEntry, EmailStatus } from '@/types/admin';
+import { safeSetItem, safeGetItem } from '@/lib/storage/quotaManager';
 
-export const OFFICIAL_SENDER_EMAIL = 'infinitylanka.lk@gmail.com';
-export const OFFICIAL_ORGANIZER_NAME = 'Infinity LK Esports';
+import { OFFICIAL_SENDER_EMAIL } from './templates';
+import { getAdminToken } from '@/lib/sync';
+
+// Email templates live in ./templates (shared website-style layout)
+export * from './templates';
 
 /**
- * Generates official approval notification email
+ * Helper to strip large embedded base64 images and styles before writing to outbox
  */
-export function generateApprovalEmail(params: {
-  captainName: string;
-  captainEmail: string;
-  teamName: string;
-  teamLogoUrl?: string;
-  registrationId: string;
-  group?: string;
-}): {
-  from: string;
+export function sanitizeOutboxHtml(html: string): string {
+  if (!html) return '';
+  return html
+    .replace(/src="data:image\/[^;]+;base64,[^"]+"/gi, 'src="" alt="[Logo]"')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<!DOCTYPE[^>]*>/gi, '')
+    .replace(/<\/?(html|head|body)[^>]*>/gi, '')
+    .trim();
+}
+
+/**
+ * Directly records an already-dispatched or simulated email to the local outbox
+ */
+export function recordOutboxEmail(entryData: {
+  to: string;
+  from?: string;
+  subject: string;
+  preview?: string;
+  type: EmailLogEntry['type'];
+  registrationId?: string;
+  teamName?: string;
+  htmlContent: string;
+  status?: 'SENT' | 'FAILED' | 'QUEUED';
+}): EmailLogEntry {
+  const nowIso = new Date().toISOString();
+  const entry: EmailLogEntry = {
+    id: 'EML-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
+    to: entryData.to,
+    from: entryData.from || OFFICIAL_SENDER_EMAIL,
+    subject: entryData.subject,
+    preview: entryData.preview || entryData.subject,
+    type: entryData.type,
+    registrationId: entryData.registrationId || 'TOURNAMENT-NOTICE',
+    teamName: entryData.teamName || 'Tournament Captain',
+    status: entryData.status || 'SENT',
+    dispatchedAt: nowIso,
+    sentAt: nowIso,
+    htmlContent: sanitizeOutboxHtml(entryData.htmlContent),
+  };
+
+  try {
+    const existingJson = safeGetItem('wow_email_outbox_v1');
+    const logs: EmailLogEntry[] = existingJson ? JSON.parse(existingJson) : [];
+    logs.unshift(entry);
+    safeSetItem('wow_email_outbox_v1', JSON.stringify(logs.slice(0, 15)));
+  } catch (e) {
+    console.warn('Failed to record email to outbox:', e);
+  }
+
+  return entry;
+}
+
+/**
+ * Storage key for sent email fingerprints (Strict Idempotency Guard)
+ */
+const DEDUPLICATION_STORAGE_KEY = 'wow_sent_email_fingerprints_v1';
+
+export function getSentEmailFingerprints(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = safeGetItem(DEDUPLICATION_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function recordSentEmailFingerprint(fingerprint: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const set = getSentEmailFingerprints();
+    set.add(fingerprint);
+    safeSetItem(DEDUPLICATION_STORAGE_KEY, JSON.stringify(Array.from(set).slice(-50)));
+  } catch (e) {
+    console.warn('Failed to record sent email fingerprint:', e);
+  }
+}
+
+/**
+ * Validates email format
+ */
+export function isValidEmailAddress(email: string): boolean {
+  if (!email) return false;
+  const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  return re.test(String(email).trim().toLowerCase());
+}
+
+/**
+ * Dispatches an email notification:
+ * 1. Validates recipient address
+ * 2. Checks deduplication fingerprint (guarantees the same notification is never sent twice to the same participant)
+ * 3. Dispatches via Google Apps Script with ONE standard consistent HTML template
+ * 4. Circuit breaker protection against quota/retry spam
+ * 5. Logs to local admin email outbox and server audit logs
+ */
+export async function dispatchEmailNotification(payload: {
   to: string;
   subject: string;
   htmlContent: string;
   textContent: string;
-} {
-  const {
-    captainName,
-    captainEmail,
-    teamName,
-    teamLogoUrl,
-    registrationId,
-    group = 'A',
-  } = params;
+  type:
+    | 'APPROVAL'
+    | 'REJECTION'
+    | 'RECEIVED'
+    | 'MATCH_SCHEDULED'
+    | 'MATCH_WINNER'
+    | 'MATCH_LOSER'
+    | 'ANNOUNCEMENT'
+    | 'ADMIN_ALERT'
+    | 'GROUP_ASSIGNMENT'
+    | 'DISQUALIFICATION'
+    | 'TEST';
+  teamName?: string;
+  registrationId?: string;
+  captainName?: string;
+  group?: string;
+  reason?: string;
+  customNote?: string;
+  force?: boolean;
+  eventId?: string;
+  matchDetails?: {
+    matchId?: string;
+    teamA?: string;
+    teamB?: string;
+    stageName?: string;
+    groupOrBracket?: string;
+    format?: string;
+    date?: string;
+    time?: string;
+    venue?: string;
+  };
+}): Promise<{
+  success: boolean;
+  status: EmailStatus;
+  error?: string;
+  message?: string;
+  queued?: boolean;
+  deduplicated?: boolean;
+}> {
+  const recipient = (payload.to || '').trim();
 
-  const subject = 'Whispers of War — Registration Accepted';
+  // 1. Validate recipient
+  if (!isValidEmailAddress(recipient)) {
+    console.warn('Email dispatch aborted: Invalid recipient email address:', payload.to);
+    return {
+      success: false,
+      status: 'FAILED',
+      error: `Invalid or missing recipient email address: "${payload.to}"`,
+      message: `Invalid recipient: ${payload.to}`,
+    };
+  }
 
-  const htmlContent = `
-<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0A0A0A; color: #E4E4E7; margin: 0; padding: 24px; }
-    .container { max-width: 600px; margin: 0 auto; background: #121212; border: 1px solid #27272A; border-radius: 16px; overflow: hidden; }
-    .header { background: linear-gradient(135deg, #1C0608 0%, #0D0D0D 100%); padding: 32px 24px; text-align: center; border-bottom: 2px solid #C1121F; }
-    .badge { display: inline-block; padding: 4px 12px; background: rgba(193, 18, 31, 0.2); border: 1px solid #E63946; color: #E63946; border-radius: 20px; font-size: 11px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 12px; }
-    .title { color: #FFFFFF; font-size: 24px; font-weight: 900; margin: 0; text-transform: uppercase; letter-spacing: 1px; }
-    .content { padding: 32px 24px; }
-    .status-card { background: #18181B; border: 1px solid #3F3F46; border-radius: 12px; padding: 20px; margin: 20px 0; }
-    .status-badge { display: inline-block; padding: 6px 14px; background: rgba(16, 185, 129, 0.15); border: 1px solid #10B981; color: #34D399; border-radius: 8px; font-weight: 800; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; }
-    .info-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #27272A; font-size: 13px; }
-    .info-label { color: #A1A1AA; }
-    .info-value { color: #FFFFFF; font-weight: 600; }
-    .reminder-box { background: rgba(193, 18, 31, 0.08); border-left: 4px solid #E63946; padding: 16px; border-radius: 4px; margin-top: 24px; font-size: 13px; line-height: 1.6; color: #D4D4D8; }
-    .footer { padding: 24px; text-align: center; border-top: 1px solid #27272A; font-size: 11px; color: #71717A; background: #0A0A0A; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      <div class="badge">OFFICIAL VERIFICATION NOTICE</div>
-      <h1 class="title">WHISPERS OF WAR</h1>
-    </div>
-    <div class="content">
-      <p>Dear Captain <strong>${captainName}</strong>,</p>
-      <p>Congratulations! Your squad's registration for the <strong>Whispers of War MLBB Championship</strong> has been officially reviewed and accepted by the tournament committee.</p>
+  // 2. Strict Deduplication / Idempotency Check (Requirement 12)
+  // Guarantee the same notification is never sent more than once for a given tournament event
+  let fingerprint: string;
+  const cleanRecipient = recipient.toLowerCase().trim();
+  const cleanRegId = (payload.registrationId || '').toLowerCase().trim();
 
-      <div class="status-card">
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;">
-          <div>
-            <div style="font-size: 11px; color: #A1A1AA; text-transform: uppercase; font-weight: bold;">Status</div>
-            <span class="status-badge">APPROVED</span>
-          </div>
-          ${
-            teamLogoUrl
-              ? `<img src="${teamLogoUrl}" alt="${teamName}" style="width: 48px; height: 48px; border-radius: 8px; object-fit: cover; border: 1px solid #3F3F46;" />`
-              : ''
+  if (payload.eventId) {
+    fingerprint = `${payload.type}::${cleanRecipient}::${payload.eventId.trim()}`;
+  } else if (payload.type === 'APPROVAL' || payload.type === 'REJECTION' || payload.type === 'RECEIVED' || payload.type === 'DISQUALIFICATION') {
+    fingerprint = `${payload.type}::${cleanRecipient}::${cleanRegId}`;
+  } else if (payload.type === 'GROUP_ASSIGNMENT') {
+    fingerprint = `${payload.type}::${cleanRecipient}::${cleanRegId}::${payload.group || 'DRAW'}`;
+  } else if (payload.matchDetails?.matchId) {
+    fingerprint = `${payload.type}::${cleanRecipient}::${payload.matchDetails.matchId}`;
+  } else {
+    fingerprint = `${payload.type}::${cleanRecipient}::${cleanRegId}::${payload.subject.trim()}`;
+  }
+
+  if (!payload.force && payload.type !== 'ADMIN_ALERT' && payload.type !== 'ANNOUNCEMENT' && payload.type !== 'TEST') {
+    const sentSet = getSentEmailFingerprints();
+    if (sentSet.has(fingerprint)) {
+      console.info(`[Email Deduplication] Suppressed duplicate ${payload.type} notification to ${recipient} (Fingerprint: ${fingerprint})`);
+      return {
+        success: true,
+        status: 'DUPLICATE',
+        queued: false,
+        deduplicated: true,
+        message: `Duplicate email suppressed for ${recipient}`,
+      };
+    }
+  }
+
+  // 3. Quota Exceeded Circuit Breaker (Prevents repeated retry loop every few seconds — Problems A & C)
+  const quotaCooldownUntil = Number(safeGetItem('wow_email_quota_exceeded_until') || 0);
+  if (!payload.force && payload.type !== 'TEST' && Date.now() < quotaCooldownUntil) {
+    const remainingSeconds = Math.ceil((quotaCooldownUntil - Date.now()) / 1000);
+    console.warn(`[Email Circuit Breaker] Suppressed email to ${recipient}. Google email quota exceeded. Cooldown active (${remainingSeconds}s remaining).`);
+    return {
+      success: false,
+      status: 'QUOTA_EXCEEDED',
+      error: 'Google email quota/rate limit has been reached. Please try again later.',
+      message: 'Google email quota/rate limit has been reached. Please try again later.',
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const entryId = 'EML-' + Date.now() + '-' + Math.random().toString(36).substring(2, 5);
+
+  let dispatchSuccess = true;
+  let dispatchStatus: EmailStatus = 'SENT';
+  let dispatchError: string | undefined;
+  let isQueued = false;
+
+  // 4. Dispatch via Google Apps Script Web App (Centralized Service)
+  const scriptUrl =
+    (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_GOOGLE_APPS_SCRIPT_URL;
+
+  if (!scriptUrl || !scriptUrl.startsWith('http')) {
+    // No email backend configured: do NOT pretend the email was sent.
+    dispatchSuccess = false;
+    dispatchStatus = 'FAILED';
+    dispatchError =
+      'Email backend not configured: set VITE_GOOGLE_APPS_SCRIPT_URL in .env (or your hosting provider) and rebuild/restart the site.';
+    console.error('[Email] ' + dispatchError);
+  } else {
+    const appsScriptBody = {
+      action: 'sendEmail',
+      // The backend only sends email for logged-in admins
+      token: getAdminToken(),
+      type: payload.type,
+      to: recipient,
+      recipient: recipient,
+      subject: payload.subject,
+      htmlBody: payload.htmlContent,
+      htmlContent: payload.htmlContent,
+      body: payload.textContent,
+      textContent: payload.textContent,
+      eventId: fingerprint,
+      regId: payload.registrationId,
+      registrationId: payload.registrationId,
+      teamName: payload.teamName,
+      captainName: payload.captainName,
+      captainEmail: recipient,
+      group: payload.group,
+      reason: payload.reason,
+      customNote: payload.customNote,
+      ...(payload.matchDetails || {}),
+    };
+
+    try {
+      const response = await fetch(scriptUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(appsScriptBody),
+      });
+
+      if (response.ok) {
+        const json = await response.json().catch(() => ({ success: true, status: 'SENT' }));
+        if (json && json.success === false) {
+          dispatchSuccess = false;
+          const rawMsg = json.message || json.errorDetails || '';
+
+          if (json.errorCode === 'NOT_AUTHENTICATED') {
+            dispatchStatus = 'FAILED';
+            dispatchError = 'Not sent: your admin login has expired. Log in again and resend from Email Outbox.';
+          } else if (json.status === 'QUOTA_EXCEEDED' || /service invoked too many times|quota|rate limit|limit exceeded/i.test(rawMsg)) {
+            dispatchStatus = 'QUOTA_EXCEEDED';
+            dispatchError = 'Google email quota/rate limit has been reached. Please try again later.';
+            // Set 5 minute cooldown to stop repeated spamming
+            safeSetItem('wow_email_quota_exceeded_until', String(Date.now() + 5 * 60 * 1000));
+          } else if (
+            json.status === 'AUTHORIZATION_REQUIRED' ||
+            /https:\/\/www\.googleapis\.com\/auth\/script\.send_mail|permission|authorization|not have permission/i.test(rawMsg)
+          ) {
+            dispatchStatus = 'AUTHORIZATION_REQUIRED';
+            dispatchError =
+              'Apps Script authorization required for scope https://www.googleapis.com/auth/script.send_mail. Please authorize the script in Google Apps Script.';
+            safeSetItem('wow_apps_script_auth_needed', 'true');
+            if (typeof window !== 'undefined' && !(window as any).__appsScriptAuthWarned) {
+              (window as any).__appsScriptAuthWarned = true;
+              console.warn('Apps Script email dispatch notice:', dispatchError);
+            }
+          } else {
+            dispatchStatus = (json.status as EmailStatus) || 'FAILED';
+            dispatchError = json.message || 'Apps Script returned failure';
+            console.warn('Apps Script email dispatch notice:', dispatchError);
           }
-        </div>
+        } else {
+          dispatchSuccess = true;
+          dispatchStatus = (json && (json.status as EmailStatus)) || 'SENT';
+          // Clear quota cooldown on successful dispatch
+          if (typeof window !== 'undefined') {
+            localStorage.removeItem('wow_email_quota_exceeded_until');
+          }
+        }
+      } else {
+        dispatchError = `Apps Script HTTP Error ${response.status}`;
+        dispatchSuccess = false;
+        dispatchStatus = 'FAILED';
+      }
+    } catch (err) {
+      console.warn('Apps Script network dispatch exception:', err);
+      dispatchError = err instanceof Error ? err.message : 'Network connection failure';
+      dispatchSuccess = false;
+      dispatchStatus = 'FAILED';
+      isQueued = true;
+    }
+  }
 
-        <div class="info-row">
-          <span class="info-label">Team Name:</span>
-          <span class="info-value">${teamName}</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">Registration ID:</span>
-          <span class="info-value" style="color: #E63946; font-family: monospace;">${registrationId}</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">Assigned Group:</span>
-          <span class="info-value">GROUP ${group}</span>
-        </div>
-        <div class="info-row" style="border-bottom: none;">
-          <span class="info-label">Lineup:</span>
-          <span class="info-value">7 Players (5 Starters + 2 Substitutes) Verified</span>
-        </div>
-      </div>
+  // 5. Record fingerprint on success to prevent future duplicate emails
+  if (dispatchSuccess && payload.type !== 'ADMIN_ALERT' && payload.type !== 'ANNOUNCEMENT' && payload.type !== 'TEST') {
+    recordSentEmailFingerprint(fingerprint);
+  }
 
-      <div class="reminder-box">
-        <strong style="color: #FFFFFF; display: block; margin-bottom: 6px;">Tournament Reminders:</strong>
-        • All players must join the official Infinity LK Esports tournament Discord voice channel at least 15 minutes before their scheduled match time.<br/>
-        • In-Game Names (IGN) and Server IDs must match registered documentation strictly.<br/>
-        • Ensure all devices are charged and stable internet connections are established prior to draft bans.
-      </div>
+  // 6. Post to local server for audit trail and logging
+  try {
+    fetch('/api/email/dispatch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: entryId,
+        to: recipient,
+        subject: payload.subject,
+        type: payload.type,
+        teamName: payload.teamName,
+        registrationId: payload.registrationId,
+        status: dispatchStatus,
+        error: dispatchError,
+      }),
+    }).catch(() => {});
+  } catch {
+    // Ignore client-side fetch errors for optional server logging
+  }
 
-      <p style="margin-top: 24px; font-size: 13px; color: #A1A1AA;">
-        If you have any operational questions, reply directly to this email or reach out to the tournament referees on Discord.
-      </p>
-    </div>
-    <div class="footer">
-      <strong>Infinity LK Esports</strong><br/>
-      Whispers of War Official Tournament Administration • Sri Lanka<br/>
-      Official Sender: ${OFFICIAL_SENDER_EMAIL}
-    </div>
-  </div>
-</body>
-</html>
-  `.trim();
+  // 7. Log entry to Outbox (Single canonical log entry with comprehensive status)
+  try {
+    const entry: EmailLogEntry = {
+      id: entryId,
+      to: recipient,
+      from: OFFICIAL_SENDER_EMAIL,
+      subject: payload.subject,
+      preview: payload.textContent.slice(0, 100) + '...',
+      type:
+        payload.type === 'RECEIVED'
+          ? 'SUBMISSION_RECEIVED'
+          : payload.type === 'ADMIN_ALERT'
+          ? 'ANNOUNCEMENT'
+          : payload.type,
+      registrationId: payload.registrationId || 'TOURNAMENT-NOTICE',
+      teamName: payload.teamName || 'Tournament Captain',
+      status: dispatchStatus,
+      error: dispatchError,
+      errorMessage: dispatchError,
+      eventId: fingerprint,
+      eventType: payload.type,
+      relatedMatch: payload.matchDetails?.matchId,
+      relatedTeam: payload.teamName,
+      dispatchedAt: nowIso,
+      sentAt: dispatchSuccess ? nowIso : nowIso,
+      htmlContent: sanitizeOutboxHtml(payload.htmlContent),
+    };
 
-  const textContent = `
-WHISPERS OF WAR — REGISTRATION ACCEPTED
-Infinity LK Esports (${OFFICIAL_SENDER_EMAIL})
+    const existingJson = safeGetItem('wow_email_outbox_v1');
+    const logs: EmailLogEntry[] = existingJson ? JSON.parse(existingJson) : [];
+    logs.unshift(entry);
+    safeSetItem('wow_email_outbox_v1', JSON.stringify(logs.slice(0, 15)));
 
-Dear Captain ${captainName},
-
-Congratulations! Your squad's registration for the Whispers of War MLBB Championship has been officially reviewed and accepted.
-
-Status: APPROVED
-Team Name: ${teamName}
-Registration ID: ${registrationId}
-Assigned Group: GROUP ${group}
-
-Tournament Reminders:
-• Check in to the designated tournament voice lobby 15 minutes prior to match schedule.
-• In-Game Names (IGN) and Server IDs must strictly match registration verification.
-• Official draft protocol and anti-cheat policies are in effect.
-
-Best of luck on the battlefield,
-Infinity LK Esports Tournament Administration
-  `.trim();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('wow_email_outbox_updated', { detail: { entry } }));
+    }
+  } catch (e) {
+    console.warn('Failed to log email to outbox:', e);
+  }
 
   return {
-    from: OFFICIAL_SENDER_EMAIL,
-    to: captainEmail,
-    subject,
-    htmlContent,
-    textContent,
+    success: dispatchSuccess,
+    status: dispatchStatus,
+    error: dispatchError,
+    message: dispatchError || 'Email dispatched successfully.',
+    queued: isQueued,
   };
 }
 
 /**
- * Generates official rejection notification email
- * Strictly adheres to Requirement 10:
- * - From: infinitylanka.lk@gmail.com
- * - Subject: Whispers of War — Registration Update
- * - Team Name, Registration ID, Status: REJECTED, Reason: {ADMIN REASON}
- * - Message: "The team may correct the issue and apply again while registration remains open and slots are available."
- * - Respectful, non-insulting tone.
+ * Standard Centralized Email Service Alias (Requirements 3 & 14)
  */
-export function generateRejectionEmail(params: {
-  captainName: string;
-  captainEmail: string;
-  teamName: string;
-  registrationId: string;
-  reason: string;
-  customNote?: string;
-}): {
-  from: string;
-  to: string;
-  subject: string;
-  htmlContent: string;
-  textContent: string;
-} {
-  const { captainName, captainEmail, teamName, registrationId, reason, customNote } =
-    params;
+export const sendTournamentEmail = dispatchEmailNotification;
 
-  const subject = 'Whispers of War — Registration Update';
+/**
+ * Re-attempts dispatch of a previously logged or failed email
+ * Single attempt only — NO continuous retry loop
+ */
+export async function retryEmailNotification(entryId: string): Promise<{
+  success: boolean;
+  status?: EmailStatus;
+  error?: string;
+}> {
+  try {
+    const existingJson = safeGetItem('wow_email_outbox_v1');
+    if (!existingJson) return { success: false, error: 'No email logs found.' };
 
-  const fullReason = customNote ? `${reason} (${customNote})` : reason;
+    const logs: EmailLogEntry[] = JSON.parse(existingJson);
+    const targetIdx = logs.findIndex((l) => l.id === entryId);
+    if (targetIdx === -1) return { success: false, error: 'Email log not found.' };
 
-  const htmlContent = `
-<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0A0A0A; color: #E4E4E7; margin: 0; padding: 24px; }
-    .container { max-width: 600px; margin: 0 auto; background: #121212; border: 1px solid #27272A; border-radius: 16px; overflow: hidden; }
-    .header { background: linear-gradient(135deg, #1A1A1A 0%, #0D0D0D 100%); padding: 32px 24px; text-align: center; border-bottom: 2px solid #3F3F46; }
-    .badge { display: inline-block; padding: 4px 12px; background: rgba(255, 255, 255, 0.05); border: 1px solid #3F3F46; color: #A1A1AA; border-radius: 20px; font-size: 11px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 12px; }
-    .title { color: #FFFFFF; font-size: 24px; font-weight: 900; margin: 0; text-transform: uppercase; letter-spacing: 1px; }
-    .content { padding: 32px 24px; }
-    .status-card { background: #18181B; border: 1px solid #3F3F46; border-radius: 12px; padding: 20px; margin: 20px 0; }
-    .status-badge { display: inline-block; padding: 6px 14px; background: rgba(239, 68, 68, 0.15); border: 1px solid #EF4444; color: #F87171; border-radius: 8px; font-weight: 800; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; }
-    .info-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #27272A; font-size: 13px; }
-    .info-label { color: #A1A1AA; }
-    .info-value { color: #FFFFFF; font-weight: 600; }
-    .reason-box { background: rgba(239, 68, 68, 0.08); border-left: 4px solid #EF4444; padding: 16px; border-radius: 4px; margin: 20px 0; }
-    .guidance-box { background: rgba(255, 255, 255, 0.03); border: 1px dashed #3F3F46; padding: 16px; border-radius: 8px; margin-top: 20px; font-size: 13px; line-height: 1.6; color: #D4D4D8; }
-    .footer { padding: 24px; text-align: center; border-top: 1px solid #27272A; font-size: 11px; color: #71717A; background: #0A0A0A; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      <div class="badge">REGISTRATION REVIEW</div>
-      <h1 class="title">WHISPERS OF WAR</h1>
-    </div>
-    <div class="content">
-      <p>Dear Captain <strong>${captainName}</strong>,</p>
-      <p>Thank you for your interest in participating in the <strong>Whispers of War MLBB Championship</strong>. The tournament administration has completed the preliminary review of your submitted registration.</p>
+    const target = logs[targetIdx];
+    const res = await dispatchEmailNotification({
+      to: target.to,
+      subject: target.subject,
+      htmlContent: target.htmlContent || target.fullBody || '',
+      textContent: target.preview || target.subject,
+      type: target.type as any,
+      teamName: target.teamName,
+      registrationId: target.registrationId,
+      force: true, // Manual retry forces a fresh single attempt
+    });
 
-      <div class="status-card">
-        <div style="margin-bottom: 16px;">
-          <div style="font-size: 11px; color: #A1A1AA; text-transform: uppercase; font-weight: bold; margin-bottom: 4px;">Review Outcome</div>
-          <span class="status-badge">REJECTED</span>
-        </div>
+    logs[targetIdx] = {
+      ...target,
+      status: res.status,
+      error: res.error,
+      errorMessage: res.error,
+      sentAt: res.success ? new Date().toISOString() : target.sentAt,
+    };
+    safeSetItem('wow_email_outbox_v1', JSON.stringify(logs.slice(0, 15)));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('wow_email_outbox_updated'));
+    }
 
-        <div class="info-row">
-          <span class="info-label">Team Name:</span>
-          <span class="info-value">${teamName}</span>
-        </div>
-        <div class="info-row" style="border-bottom: none;">
-          <span class="info-label">Registration ID:</span>
-          <span class="info-value" style="font-family: monospace;">${registrationId}</span>
-        </div>
-      </div>
+    return {
+      success: res.success,
+      status: res.status,
+      error: res.error,
+    };
+  } catch (err) {
+    return {
+      success: false,
+      status: 'FAILED',
+      error: err instanceof Error ? err.message : 'Retry failed.',
+    };
+  }
+}
 
-      <div class="reason-box">
-        <div style="font-size: 11px; color: #F87171; text-transform: uppercase; font-weight: bold; margin-bottom: 4px;">Reason for Rejection:</div>
-        <div style="color: #FFFFFF; font-weight: 700; font-size: 14px;">${fullReason}</div>
-      </div>
+/**
+ * Dedicated Safe Email Test Function (Requirement 7)
+ * Verifies that the Google Apps Script project can actually send email to usavpn127@gmail.com
+ * Returns one of: SUCCESS, QUOTA_EXCEEDED, AUTHORIZATION_REQUIRED, FAILED
+ */
+export async function testTournamentEmailService(): Promise<{
+  success: boolean;
+  status: 'SUCCESS' | 'QUOTA_EXCEEDED' | 'AUTHORIZATION_REQUIRED' | 'FAILED';
+  message: string;
+  details?: string;
+}> {
+  // Clear any existing cooldown for explicit test
+  if (typeof window !== 'undefined') {
+    localStorage.removeItem('wow_email_quota_exceeded_until');
+  }
 
-      <div class="guidance-box">
-        <strong style="color: #FFFFFF; display: block; margin-bottom: 6px;">Next Steps:</strong>
-        The team may correct the issue and apply again while registration remains open and slots are available.
-      </div>
+  const scriptUrl =
+    (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_GOOGLE_APPS_SCRIPT_URL;
 
-      <p style="margin-top: 24px; font-size: 13px; color: #A1A1AA;">
-        Should you need clarification regarding your submission details, feel free to reply to this email.
-      </p>
-    </div>
-    <div class="footer">
-      <strong>Infinity LK Esports</strong><br/>
-      Whispers of War Official Tournament Administration • Sri Lanka<br/>
-      Official Sender: ${OFFICIAL_SENDER_EMAIL}
-    </div>
-  </div>
-</body>
-</html>
-  `.trim();
+  if (!scriptUrl || !scriptUrl.startsWith('http')) {
+    return {
+      success: false,
+      status: 'FAILED',
+      message: 'VITE_GOOGLE_APPS_SCRIPT_URL environment variable is not configured.',
+    };
+  }
 
-  const textContent = `
-WHISPERS OF WAR — REGISTRATION UPDATE
-Infinity LK Esports (${OFFICIAL_SENDER_EMAIL})
+  try {
+    const res = await fetch(scriptUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'testTournamentEmail' }),
+    });
 
-Dear Captain ${captainName},
+    if (res.ok) {
+      const json = await res.json();
+      const status =
+        json.status === 'SUCCESS' || json.result === 'SUCCESS'
+          ? 'SUCCESS'
+          : json.status === 'QUOTA_EXCEEDED' || json.result === 'QUOTA_EXCEEDED'
+          ? 'QUOTA_EXCEEDED'
+          : json.status === 'AUTHORIZATION_REQUIRED' || json.result === 'AUTHORIZATION_REQUIRED'
+          ? 'AUTHORIZATION_REQUIRED'
+          : 'FAILED';
 
-Thank you for your interest in participating in the Whispers of War MLBB Championship. 
-
-Team Name: ${teamName}
-Registration ID: ${registrationId}
-Status: REJECTED
-
-Reason:
-${fullReason}
-
-Message:
-The team may correct the issue and apply again while registration remains open and slots are available.
-
-Sincerely,
-Infinity LK Esports Tournament Administration
-  `.trim();
-
-  return {
-    from: OFFICIAL_SENDER_EMAIL,
-    to: captainEmail,
-    subject,
-    htmlContent,
-    textContent,
-  };
+      return {
+        success: status === 'SUCCESS',
+        status: status,
+        message: json.message || (status === 'SUCCESS' ? 'Test email accepted by Google.' : 'Test email failed.'),
+        details: json.details || json.errorDetails,
+      };
+    } else {
+      return {
+        success: false,
+        status: 'FAILED',
+        message: `HTTP ${res.status}: Apps Script returned error.`,
+      };
+    }
+  } catch (err) {
+    return {
+      success: false,
+      status: 'FAILED',
+      message: err instanceof Error ? err.message : 'Network failure reaching Google Apps Script.',
+    };
+  }
 }

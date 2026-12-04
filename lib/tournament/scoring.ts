@@ -36,6 +36,26 @@ export interface TournamentTeamRef {
   group: 'A' | 'B' | 'C' | 'D';
 }
 
+export interface OverallTournamentStanding {
+  rank: number;
+  teamId: string;
+  teamName: string;
+  teamTag: string;
+  logoUrl?: string;
+  initials: string;
+  group?: 'A' | 'B' | 'C' | 'D';
+  matchesPlayed: number;
+  played?: number;
+  wins: number;
+  losses: number;
+  totalKills: number;
+  points: number;
+  roundDifferential?: number;
+  isEliminated: boolean;
+  eliminationStage?: string;
+  isTopSeed?: boolean;
+}
+
 export interface MatchPointsResult {
   pointsA: number;
   pointsB: number;
@@ -46,8 +66,15 @@ export interface MatchPointsResult {
 }
 
 /**
- * Computes points awarded to both teams for a given match.
- * Centralized logic referenced across all components.
+ * Computes points awarded to both teams for a given match according to the Official Point System:
+ * BO3:
+ *   2-0: Winner = 3 pts, Loser = 0 pts
+ *   2-1: Winner = 2 pts, Loser = 1 pt
+ *   Walkover: Winner = 2 pts, Loser = 0 pts
+ * BO1:
+ *   Winner = 1 pt, Loser = 0 pts
+ * Tiebreaker matches:
+ *   No points awarded (0 pts for both), does not affect standings.
  */
 export function calculateMatchPoints(match: TournamentMatch): MatchPointsResult {
   // If match is not finished or conceded
@@ -60,25 +87,68 @@ export function calculateMatchPoints(match: TournamentMatch): MatchPointsResult 
     };
   }
 
-  // WALKOVER RULE
-  // Winner = 2 points, Loser = 0 points
-  if (match.status === 'WALKOVER' || match.isWalkover) {
-    const winnerId = match.walkoverWinnerId || match.winnerId || match.teamA.id;
-    const isTeamAWinner = winnerId === match.teamA.id;
+  // TIEBREAKER RULE: No points awarded, does not affect standings/kills
+  if (match.isTiebreaker || (match as any).matchType === 'TIEBREAKER' || match.stage === ('TIEBREAKER' as any)) {
+    const winnerId = match.winnerId || (match.seriesScoreA > match.seriesScoreB ? match.teamA.id : match.teamB.id);
+    const loserId = match.loserId || (match.seriesScoreA > match.seriesScoreB ? match.teamB.id : match.teamA.id);
     return {
-      pointsA: isTeamAWinner ? 2 : 0,
-      pointsB: isTeamAWinner ? 0 : 2,
+      pointsA: 0,
+      pointsB: 0,
       isCompletedOrWalkover: true,
-      winnerId: winnerId,
-      loserId: isTeamAWinner ? match.teamB.id : match.teamA.id,
-      scoringRuleApplied: 'WALKOVER (2-0 awarded: Winner 2 pts, Loser 0 pts)',
+      winnerId,
+      loserId,
+      scoringRuleApplied: 'TIEBREAKER (0 pts awarded • Seeding only)',
     };
   }
 
-  // COMPLETED BO3 SCORING
+  // WALKOVER RULE
+  // In BO1: Winner = 1 pt, Loser = 0 pts
+  // In BO3 / BO5: Winner = 2 pts, Loser = 0 pts
+  // If format is explicitly BO3 or BO5, award 2 pts (even if in group stage)
+  if (match.status === 'WALKOVER' || match.isWalkover) {
+    const winnerId = match.walkoverWinnerId || match.winnerId || match.teamA.id;
+    const isTeamAWinner = winnerId === match.teamA.id;
+    const isBO1 = match.format === 'BO1' || (match.stage === 'GROUP_STAGE' && match.format !== 'BO3' && match.format !== 'BO5');
+    const pointsAwarded = isBO1 ? 1 : 2;
+    return {
+      pointsA: isTeamAWinner ? pointsAwarded : 0,
+      pointsB: isTeamAWinner ? 0 : pointsAwarded,
+      isCompletedOrWalkover: true,
+      winnerId: winnerId,
+      loserId: isTeamAWinner ? match.teamB.id : match.teamA.id,
+      scoringRuleApplied: isBO1
+        ? 'WALKOVER BO1 (Winner 1 pt, Loser 0 pts)'
+        : 'WALKOVER BO3/BO5 (Winner 2 pts, Loser 0 pts)',
+    };
+  }
+
   const scoreA = match.seriesScoreA;
   const scoreB = match.seriesScoreB;
 
+  // BO1 SCORING: Winner = 1 pt, Loser = 0 pts
+  if (match.format === 'BO1' || (match.stage === 'GROUP_STAGE' && match.format !== 'BO3' && match.format !== 'BO5')) {
+    if (scoreA > scoreB) {
+      return {
+        pointsA: 1,
+        pointsB: 0,
+        isCompletedOrWalkover: true,
+        winnerId: match.teamA.id,
+        loserId: match.teamB.id,
+        scoringRuleApplied: 'BO1 (Winner 1 pt, Loser 0 pts)',
+      };
+    } else if (scoreB > scoreA) {
+      return {
+        pointsA: 0,
+        pointsB: 1,
+        isCompletedOrWalkover: true,
+        winnerId: match.teamB.id,
+        loserId: match.teamA.id,
+        scoringRuleApplied: 'BO1 (Winner 1 pt, Loser 0 pts)',
+      };
+    }
+  }
+
+  // BO3 SCORING
   if (scoreA === 2 && scoreB === 0) {
     return {
       pointsA: 3,
@@ -86,7 +156,7 @@ export function calculateMatchPoints(match: TournamentMatch): MatchPointsResult 
       isCompletedOrWalkover: true,
       winnerId: match.teamA.id,
       loserId: match.teamB.id,
-      scoringRuleApplied: '2-0 Clean Sweep (Winner 3 pts, Loser 0 pts)',
+      scoringRuleApplied: 'BO3 2-0 Clean Sweep (Winner 3 pts, Loser 0 pts)',
     };
   }
 
@@ -97,7 +167,7 @@ export function calculateMatchPoints(match: TournamentMatch): MatchPointsResult 
       isCompletedOrWalkover: true,
       winnerId: match.teamB.id,
       loserId: match.teamA.id,
-      scoringRuleApplied: '2-0 Clean Sweep (Winner 3 pts, Loser 0 pts)',
+      scoringRuleApplied: 'BO3 2-0 Clean Sweep (Winner 3 pts, Loser 0 pts)',
     };
   }
 
@@ -108,7 +178,7 @@ export function calculateMatchPoints(match: TournamentMatch): MatchPointsResult 
       isCompletedOrWalkover: true,
       winnerId: match.teamA.id,
       loserId: match.teamB.id,
-      scoringRuleApplied: '2-1 Decider Win (Winner 2 pts, Loser 1 pt)',
+      scoringRuleApplied: 'BO3 2-1 Decider Win (Winner 2 pts, Loser 1 pt)',
     };
   }
 
@@ -119,19 +189,19 @@ export function calculateMatchPoints(match: TournamentMatch): MatchPointsResult 
       isCompletedOrWalkover: true,
       winnerId: match.teamB.id,
       loserId: match.teamA.id,
-      scoringRuleApplied: '2-1 Decider Win (Winner 2 pts, Loser 1 pt)',
+      scoringRuleApplied: 'BO3 2-1 Decider Win (Winner 2 pts, Loser 1 pt)',
     };
   }
 
-  // Fallback if match marked completed with non-standard score
+  // Grand Finals BO5 or series fallback
   const isWinnerA = scoreA > scoreB;
   return {
-    pointsA: isWinnerA ? 2 : 0,
-    pointsB: isWinnerA ? 0 : 2,
+    pointsA: isWinnerA ? 3 : 0,
+    pointsB: isWinnerA ? 0 : 3,
     isCompletedOrWalkover: true,
     winnerId: isWinnerA ? match.teamA.id : match.teamB.id,
     loserId: isWinnerA ? match.teamB.id : match.teamA.id,
-    scoringRuleApplied: 'Standard Series Completion',
+    scoringRuleApplied: 'Series Victory',
   };
 }
 
@@ -177,7 +247,7 @@ export function calculateGroupStandings(
 
     const standingsMap = new Map<string, GroupStanding>();
 
-    // Initialize all teams
+    // Initialize all teams from assigned groups
     for (const team of groupTeams) {
       standingsMap.set(team.id, {
         rank: 0,
@@ -199,8 +269,57 @@ export function calculateGroupStandings(
       });
     }
 
+    // Also initialize any teams found in group matches
+    for (const match of groupMatches) {
+      if (match.teamA?.id && !standingsMap.has(match.teamA.id)) {
+        standingsMap.set(match.teamA.id, {
+          rank: 0,
+          teamId: match.teamA.id,
+          teamName: match.teamA.name,
+          teamTag: match.teamA.tag || match.teamA.name.slice(0, 3).toUpperCase(),
+          logoUrl: match.teamA.logoUrl,
+          initials: match.teamA.initials || match.teamA.name.slice(0, 3).toUpperCase(),
+          group: group,
+          played: 0,
+          wins: 0,
+          losses: 0,
+          gameWins: 0,
+          gameLosses: 0,
+          gameDifferential: 0,
+          kills: 0,
+          points: 0,
+          isQualified: false,
+        });
+      }
+      if (match.teamB?.id && !standingsMap.has(match.teamB.id)) {
+        standingsMap.set(match.teamB.id, {
+          rank: 0,
+          teamId: match.teamB.id,
+          teamName: match.teamB.name,
+          teamTag: match.teamB.tag || match.teamB.name.slice(0, 3).toUpperCase(),
+          logoUrl: match.teamB.logoUrl,
+          initials: match.teamB.initials || match.teamB.name.slice(0, 3).toUpperCase(),
+          group: group,
+          played: 0,
+          wins: 0,
+          losses: 0,
+          gameWins: 0,
+          gameLosses: 0,
+          gameDifferential: 0,
+          kills: 0,
+          points: 0,
+          isQualified: false,
+        });
+      }
+    }
+
     // Process each match
     for (const match of groupMatches) {
+      // Tiebreakers do not affect group standings or statistics
+      if (match.isTiebreaker || (match as any).matchType === 'TIEBREAKER' || match.stage === ('TIEBREAKER' as any)) {
+        continue;
+      }
+
       const isFinished = match.status === 'COMPLETED' || match.status === 'WALKOVER';
       if (!isFinished) continue;
 
@@ -230,13 +349,15 @@ export function calculateGroupStandings(
 
       // Game wins / losses
       if (match.status === 'WALKOVER' || match.isWalkover) {
-        // Walkover awards 2 game wins to winner, 0 to loser
+        // Walkover awards 1 game win in BO1, 2 game wins in BO3
+        const isBO1 = match.format === 'BO1' || (match.stage === 'GROUP_STAGE' && match.format !== 'BO3' && match.format !== 'BO5');
+        const walkoverGameWins = isBO1 ? 1 : 2;
         if (pointsRes.winnerId === match.teamA.id) {
-          teamAStats.gameWins += 2;
-          teamBStats.gameLosses += 2;
+          teamAStats.gameWins += walkoverGameWins;
+          teamBStats.gameLosses += walkoverGameWins;
         } else {
-          teamBStats.gameWins += 2;
-          teamAStats.gameLosses += 2;
+          teamBStats.gameWins += walkoverGameWins;
+          teamAStats.gameLosses += walkoverGameWins;
         }
       } else {
         teamAStats.gameWins += match.seriesScoreA;
@@ -313,40 +434,90 @@ export function calculateGroupStandings(
       return drawB.score - drawA.score;
     });
 
-    // Assign rank and qualification (Top 2 qualify)
+    // Assign rank and qualification (Top 2 qualify ONLY if matches have actually been played in the group)
+    const hasAnyMatchesPlayedInGroup = standingsList.some((r) => r.played > 0 || r.points > 0);
     standingsList.forEach((row, idx) => {
       row.rank = idx + 1;
-      row.isQualified = row.rank <= 2;
+      row.isQualified = hasAnyMatchesPlayedInGroup && row.rank <= 2;
     });
 
     result[group] = standingsList;
+  }
+
+  // Check if admin has set manual standings overrides
+  if (typeof window !== 'undefined') {
+    try {
+      const rawOverrides = localStorage.getItem('wow_standings_overrides_v1');
+      if (rawOverrides) {
+        const overrides: Record<string, any> = JSON.parse(rawOverrides);
+        (['A', 'B', 'C', 'D'] as const).forEach((grp) => {
+          const list = result[grp];
+          if (list) {
+            let modified = false;
+            list.forEach((row) => {
+              const ovr = overrides[row.teamId] || overrides[row.teamName];
+              if (ovr) {
+                modified = true;
+                if (ovr.points !== undefined) row.points = Number(ovr.points);
+                if (ovr.played !== undefined) row.played = Number(ovr.played);
+                if (ovr.wins !== undefined) row.wins = Number(ovr.wins);
+                if (ovr.losses !== undefined) row.losses = Number(ovr.losses);
+                if (ovr.totalKills !== undefined || ovr.kills !== undefined) {
+                  row.kills = Number(ovr.totalKills ?? ovr.kills);
+                }
+                if (ovr.roundDifferential !== undefined || ovr.gameDifferential !== undefined) {
+                  row.gameDifferential = Number(ovr.roundDifferential ?? ovr.gameDifferential);
+                }
+              }
+            });
+            if (modified) {
+              list.sort((a, b) => {
+                if (b.points !== a.points) return b.points - a.points;
+                if (b.wins !== a.wins) return b.wins - a.wins;
+                if (b.gameDifferential !== a.gameDifferential) return b.gameDifferential - a.gameDifferential;
+                if (b.kills !== a.kills) return b.kills - a.kills;
+                return a.teamName.localeCompare(b.teamName);
+              });
+              const anyPlayed = list.some((r) => r.played > 0 || r.points > 0);
+              list.forEach((r, idx) => {
+                r.rank = idx + 1;
+                r.isQualified = anyPlayed && r.rank <= 2;
+              });
+            }
+          }
+        });
+      }
+    } catch {
+      // ignore
+    }
   }
 
   return result;
 }
 
 /**
- * Generates Knockout Stage pairings strictly according to Section 9:
- * QF1: A1 vs B2
- * QF2: B1 vs A2
- * QF3: C1 vs D2
- * QF4: D1 vs C2
- * All knockout matches: BO3
+ * Generates Knockout Stage pairings (Official 4 x BO3 matches):
+ * Automatic pairings:
+ * - KO-01: A1 vs B2
+ * - KO-02: B1 vs A2
+ * - KO-03: C1 vs D2
+ * - KO-04: D1 vs C2
+ * The 4 winners advance to Contenders for Finals.
  */
 export function generateKnockoutPairings(
   standings: Record<'A' | 'B' | 'C' | 'D', GroupStanding[]>
 ): KnockoutMatchPairing[] {
-  const a1 = standings.A[0];
-  const a2 = standings.A[1];
-  const b1 = standings.B[0];
-  const b2 = standings.B[1];
-  const c1 = standings.C[0];
-  const c2 = standings.C[1];
-  const d1 = standings.D[0];
-  const d2 = standings.D[1];
+  const a1 = standings.A?.[0];
+  const a2 = standings.A?.[1];
+  const b1 = standings.B?.[0];
+  const b2 = standings.B?.[1];
+  const c1 = standings.C?.[0];
+  const c2 = standings.C?.[1];
+  const d1 = standings.D?.[0];
+  const d2 = standings.D?.[1];
 
   const mapTeam = (standing?: GroupStanding) => {
-    if (!standing) return undefined;
+    if (!standing || !standing.teamId) return undefined;
     return {
       id: standing.teamId,
       name: standing.teamName,
@@ -358,60 +529,297 @@ export function generateKnockoutPairings(
 
   return [
     {
-      id: 'qf-1',
-      matchCode: 'QF1',
-      title: 'QUARTERFINAL 1',
+      id: 'ko-01',
+      matchCode: 'KO-01',
+      title: 'KNOCKOUT MATCH 01',
       stageName: 'KNOCKOUT STAGE',
       teamASeedText: 'Group A #1',
       teamBSeedText: 'Group B #2',
       teamA: mapTeam(a1),
       teamB: mapTeam(b2),
-      winnerAdvancementText: 'Advances to Semifinal 1',
+      winnerAdvancementText: 'Advances to Contenders for Finals',
       scheduledDate: 'SEPTEMBER 27, 2026',
-      scheduledTime: '17:00 GMT+5:30',
+      scheduledTime: '16:00 GMT+5:30',
       format: 'BO3',
     },
     {
-      id: 'qf-2',
-      matchCode: 'QF2',
-      title: 'QUARTERFINAL 2',
+      id: 'ko-02',
+      matchCode: 'KO-02',
+      title: 'KNOCKOUT MATCH 02',
       stageName: 'KNOCKOUT STAGE',
       teamASeedText: 'Group B #1',
       teamBSeedText: 'Group A #2',
       teamA: mapTeam(b1),
       teamB: mapTeam(a2),
-      winnerAdvancementText: 'Advances to Semifinal 1',
+      winnerAdvancementText: 'Advances to Contenders for Finals',
       scheduledDate: 'SEPTEMBER 27, 2026',
-      scheduledTime: '19:30 GMT+5:30',
+      scheduledTime: '18:00 GMT+5:30',
       format: 'BO3',
     },
     {
-      id: 'qf-3',
-      matchCode: 'QF3',
-      title: 'QUARTERFINAL 3',
+      id: 'ko-03',
+      matchCode: 'KO-03',
+      title: 'KNOCKOUT MATCH 03',
       stageName: 'KNOCKOUT STAGE',
       teamASeedText: 'Group C #1',
       teamBSeedText: 'Group D #2',
       teamA: mapTeam(c1),
       teamB: mapTeam(d2),
-      winnerAdvancementText: 'Advances to Semifinal 2',
-      scheduledDate: 'SEPTEMBER 28, 2026',
-      scheduledTime: '17:00 GMT+5:30',
+      winnerAdvancementText: 'Advances to Contenders for Finals',
+      scheduledDate: 'SEPTEMBER 27, 2026',
+      scheduledTime: '20:00 GMT+5:30',
       format: 'BO3',
     },
     {
-      id: 'qf-4',
-      matchCode: 'QF4',
-      title: 'QUARTERFINAL 4',
+      id: 'ko-04',
+      matchCode: 'KO-04',
+      title: 'KNOCKOUT MATCH 04',
       stageName: 'KNOCKOUT STAGE',
       teamASeedText: 'Group D #1',
       teamBSeedText: 'Group C #2',
       teamA: mapTeam(d1),
       teamB: mapTeam(c2),
-      winnerAdvancementText: 'Advances to Semifinal 2',
+      winnerAdvancementText: 'Advances to Contenders for Finals',
       scheduledDate: 'SEPTEMBER 28, 2026',
-      scheduledTime: '19:30 GMT+5:30',
+      scheduledTime: '16:00 GMT+5:30',
       format: 'BO3',
     },
   ];
+}
+
+/**
+ * Calculates Single Overall Tournament Standings for all 16 teams.
+ * Columns: Rank, Team, Matches Played, Wins, Losses, Total Kills, Points.
+ * Sorts automatically by: Points (desc), Total Kills (desc), Wins (desc).
+ * Dynamically computes isEliminated so eliminated teams appear with lower opacity.
+ * Computes isTopSeed for the leading contender heading into Double Elimination.
+ */
+export function calculateOverallStandings(
+  teams: TournamentTeamRef[],
+  matches: TournamentMatch[],
+  bracketMatches?: Record<string, any>
+): OverallTournamentStanding[] {
+  const standingsMap = new Map<string, OverallTournamentStanding>();
+
+  // 1. Initialize all teams
+  for (const t of teams) {
+    if (!t.id) continue;
+    standingsMap.set(t.id, {
+      rank: 0,
+      teamId: t.id,
+      teamName: t.name,
+      teamTag: t.tag,
+      logoUrl: t.logoUrl,
+      initials: t.initials,
+      group: t.group,
+      matchesPlayed: 0,
+      played: 0,
+      wins: 0,
+      losses: 0,
+      totalKills: 0,
+      points: 0,
+      isEliminated: false,
+    });
+  }
+
+  // Also catch any team found in matches
+  for (const m of matches) {
+    if (m.teamA?.id && !standingsMap.has(m.teamA.id)) {
+      standingsMap.set(m.teamA.id, {
+        rank: 0,
+        teamId: m.teamA.id,
+        teamName: m.teamA.name,
+        teamTag: m.teamA.tag || m.teamA.name.slice(0, 3).toUpperCase(),
+        logoUrl: m.teamA.logoUrl,
+        initials: m.teamA.initials || m.teamA.name.slice(0, 3).toUpperCase(),
+        group: m.group,
+        matchesPlayed: 0,
+        played: 0,
+        wins: 0,
+        losses: 0,
+        totalKills: 0,
+        points: 0,
+        isEliminated: false,
+      });
+    }
+    if (m.teamB?.id && !standingsMap.has(m.teamB.id)) {
+      standingsMap.set(m.teamB.id, {
+        rank: 0,
+        teamId: m.teamB.id,
+        teamName: m.teamB.name,
+        teamTag: m.teamB.tag || m.teamB.name.slice(0, 3).toUpperCase(),
+        logoUrl: m.teamB.logoUrl,
+        initials: m.teamB.initials || m.teamB.name.slice(0, 3).toUpperCase(),
+        group: m.group,
+        matchesPlayed: 0,
+        played: 0,
+        wins: 0,
+        losses: 0,
+        totalKills: 0,
+        points: 0,
+        isEliminated: false,
+      });
+    }
+  }
+
+  // 2. Accumulate match statistics across all tournament matches (excluding Tiebreakers)
+  for (const match of matches) {
+    if (match.isTiebreaker || (match as any).matchType === 'TIEBREAKER' || match.stage === ('TIEBREAKER' as any)) {
+      continue;
+    }
+    const isFinished = match.status === 'COMPLETED' || match.status === 'WALKOVER';
+    if (!isFinished) continue;
+
+    const teamA = standingsMap.get(match.teamA.id);
+    const teamB = standingsMap.get(match.teamB.id);
+    if (!teamA || !teamB) continue;
+
+    const pointsRes = calculateMatchPoints(match);
+
+    teamA.matchesPlayed += 1;
+    teamA.played = (teamA.played || 0) + 1;
+    teamB.matchesPlayed += 1;
+    teamB.played = (teamB.played || 0) + 1;
+
+    teamA.points += pointsRes.pointsA;
+    teamB.points += pointsRes.pointsB;
+
+    if (pointsRes.winnerId === match.teamA.id) {
+      teamA.wins += 1;
+      teamB.losses += 1;
+    } else if (pointsRes.winnerId === match.teamB.id) {
+      teamB.wins += 1;
+      teamA.losses += 1;
+    }
+
+    // Kills
+    if (match.games && match.games.length > 0) {
+      let killsA = 0;
+      let killsB = 0;
+      for (const g of match.games) {
+        killsA += g.scoreA || 0;
+        killsB += g.scoreB || 0;
+      }
+      teamA.totalKills += killsA;
+      teamB.totalKills += killsB;
+    } else {
+      teamA.totalKills += match.totalKillsA || 0;
+      teamB.totalKills += match.totalKillsB || 0;
+    }
+  }
+
+  // 3. Determine Eliminated Teams
+  // A. Group Stage Elimination: In groups where group matches have completed, 3rd and 4th place are eliminated
+  const groupStandings = calculateGroupStandings(teams, matches);
+  (['A', 'B', 'C', 'D'] as const).forEach((grp) => {
+    const grpList = groupStandings[grp];
+    const grpMatches = matches.filter((m) => m.stage === 'GROUP_STAGE' && m.group === grp);
+    const grpFinishedCount = grpMatches.filter((m) => m.status === 'COMPLETED' || m.status === 'WALKOVER').length;
+
+    // If group matches are mostly completed (or 6 played), ranks 3 and 4 are eliminated
+    if (grpFinishedCount >= 4 && grpList.length >= 4) {
+      for (let i = 2; i < grpList.length; i++) {
+        const item = standingsMap.get(grpList[i].teamId);
+        if (item) {
+          item.isEliminated = true;
+          item.eliminationStage = 'Group Stage';
+        }
+      }
+    }
+  });
+
+  // B. Knockout Stage Elimination: Losers of KO-01 to KO-04
+  const knockoutMatches = matches.filter((m) => m.stage === 'KNOCKOUT_STAGE');
+  for (const km of knockoutMatches) {
+    if (km.status === 'COMPLETED' || km.status === 'WALKOVER') {
+      const loserId = km.loserId || (km.seriesScoreA > km.seriesScoreB ? km.teamB.id : km.teamA.id);
+      const loser = standingsMap.get(loserId);
+      if (loser) {
+        loser.isEliminated = true;
+        loser.eliminationStage = 'Knockout Stage';
+      }
+    }
+  }
+
+  // C. Double Elimination Bracket Losers
+  if (bracketMatches) {
+    const lb1 = bracketMatches['LB-M4'];
+    if (lb1 && (lb1.status === 'COMPLETED' || lb1.status === 'WALKOVER')) {
+      const loserId = lb1.loserId || lb1.loser?.teamId;
+      if (loserId && standingsMap.has(loserId)) {
+        const loser = standingsMap.get(loserId)!;
+        loser.isEliminated = true;
+        loser.eliminationStage = 'Double Elimination (4th Place)';
+      }
+    }
+    const lbf = bracketMatches['LB-M5'];
+    if (lbf && (lbf.status === 'COMPLETED' || lbf.status === 'WALKOVER')) {
+      const loserId = lbf.loserId || lbf.loser?.teamId;
+      if (loserId && standingsMap.has(loserId)) {
+        const loser = standingsMap.get(loserId)!;
+        loser.isEliminated = true;
+        loser.eliminationStage = 'Double Elimination (3rd Place)';
+      }
+    }
+    const gf = bracketMatches['GF-M6'];
+    if (gf && (gf.status === 'COMPLETED' || gf.status === 'WALKOVER')) {
+      const loserId = gf.loserId || gf.loser?.teamId;
+      if (loserId && standingsMap.has(loserId)) {
+        const loser = standingsMap.get(loserId)!;
+        loser.isEliminated = true;
+        loser.eliminationStage = 'Grand Final (Runner-Up)';
+      }
+    }
+  }
+
+  // 4. Convert standings map to list
+  const list = Array.from(standingsMap.values());
+
+  // Apply admin manual overrides if stored
+  if (typeof window !== 'undefined') {
+    try {
+      const rawOverrides = localStorage.getItem('wow_standings_overrides_v1');
+      if (rawOverrides) {
+        const overrides: Record<string, any> = JSON.parse(rawOverrides);
+        list.forEach((t) => {
+          const ovr = overrides[t.teamId] || overrides[t.teamName];
+          if (ovr) {
+            if (ovr.points !== undefined) t.points = Number(ovr.points);
+            if (ovr.played !== undefined || ovr.matchesPlayed !== undefined) {
+              const p = Number(ovr.played ?? ovr.matchesPlayed);
+              t.matchesPlayed = p;
+              t.played = p;
+            }
+            if (ovr.wins !== undefined) t.wins = Number(ovr.wins);
+            if (ovr.losses !== undefined) t.losses = Number(ovr.losses);
+            if (ovr.totalKills !== undefined) t.totalKills = Number(ovr.totalKills);
+            if (ovr.roundDifferential !== undefined) t.roundDifferential = Number(ovr.roundDifferential);
+          }
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // 4. Sort automatically: Points (desc), Total Kills (desc), Wins (desc)
+  list.sort((a, b) => {
+    if (b.points !== a.points) return b.points - a.points;
+    if (b.totalKills !== a.totalKills) return b.totalKills - a.totalKills;
+    if (b.wins !== a.wins) return b.wins - a.wins;
+    return a.teamName.localeCompare(b.teamName);
+  });
+
+  // Assign ranks
+  list.forEach((t, idx) => {
+    t.rank = idx + 1;
+  });
+
+  // 5. Calculate TOP SEED: Highest ranked team among remaining active contenders
+  const activeContenders = list.filter((t) => !t.isEliminated);
+  if (activeContenders.length > 0) {
+    activeContenders[0].isTopSeed = true;
+  }
+
+  return list;
 }

@@ -116,13 +116,16 @@ All correspondence is dispatched under the official branding of **Infinity LK Es
 Access the Administration Portal via `/admin/login` or the **Admin Portal** link in the footer.
 
 ### Administrator Accounts
-| Role | Email | Default Password | Permissions |
-| :--- | :--- | :--- | :--- |
-| **SUPER_ADMIN** | `infinitylanka.lk@gmail.com` | `SuperAdmin2026!` | Full Authority: Registrations, Settings, CMS, Audit Logs, Match Scoring |
-| **SUPER_ADMIN** | `superadmin@whispersofwar.lk` | `SuperAdmin2026!` | Backup Tournament Director Account |
-| **MATCH_ADMIN** | `referee@whispersofwar.lk` | `MatchAdmin2026!` | Scoped to Match Results, In-game Kills, Durations, and Walkovers |
+| Role | Email | Permissions |
+| :--- | :--- | :--- |
+| **SUPER_ADMIN** | `infinitylanka.lk@gmail.com` | Full Authority: Registrations, Settings, CMS, Audit Logs, Match Scoring |
+| **SUPER_ADMIN** | `superadmin@whispersofwar.lk` | Backup Tournament Director Account |
+| **MATCH_ADMIN** | `referee@whispersofwar.lk` | Scoped to Match Results, In-game Kills, Durations, and Walkovers |
 
-> **Role-Based Protection**: The Express server verifies session tokens on all `/api/admin/*` endpoints. If a `MATCH_ADMIN` attempts to modify settings, change team limits, or approve registrations, the request is rejected with `403 Forbidden`.
+Passwords are **not** stored in the website. They are set on the Google Apps Script backend by running `setupAdminAccounts()` in `Sync.gs` (stored hashed in Script Properties), and every login is checked there.
+
+### Shared Tournament Data
+All tournament data (registrations, groups, matches, standings, brackets, settings) is stored by the Apps Script backend in `wow_shared_state.json` in the root Drive folder. Every visitor loads it on page load and re-checks every 30 seconds; logged-in admins' changes are saved automatically within a few seconds. Captain contact details and audit logs are only sent to logged-in admins. If two admins change the same data at once, the second save is rejected and that admin is asked to redo the change.
 
 ---
 

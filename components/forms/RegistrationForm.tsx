@@ -26,12 +26,14 @@ import {
   RegistrationPlayerInput,
   RegistrationResult,
   TournamentCapacity,
+  MLBBLaneRole,
 } from '@/types';
 import {
   processAndCompressImage,
   submitTeamRegistration,
   getTournamentCapacity,
 } from '@/lib/api/registration';
+import { LaneIcon } from '@/components/common/LaneIcon';
 import { RegistrationSuccess } from './RegistrationSuccess';
 
 export interface RegistrationFormProps {
@@ -41,13 +43,13 @@ export interface RegistrationFormProps {
 }
 
 const INITIAL_PLAYERS: RegistrationPlayerInput[] = [
-  { realName: '', ign: '', mlbbId: '' }, // 0: Player 1 (Captain)
-  { realName: '', ign: '', mlbbId: '' }, // 1: Player 2
-  { realName: '', ign: '', mlbbId: '' }, // 2: Player 3
-  { realName: '', ign: '', mlbbId: '' }, // 3: Player 4
-  { realName: '', ign: '', mlbbId: '' }, // 4: Player 5
-  { realName: '', ign: '', mlbbId: '' }, // 5: Substitute 1
-  { realName: '', ign: '', mlbbId: '' }, // 6: Substitute 2
+  { realName: '', ign: '', mlbbId: '', lane: 'Gold Lane' }, // 0: Player 1 (Captain)
+  { realName: '', ign: '', mlbbId: '', lane: 'EXP Lane' }, // 1: Player 2
+  { realName: '', ign: '', mlbbId: '', lane: 'Mid Lane' }, // 2: Player 3
+  { realName: '', ign: '', mlbbId: '', lane: 'Roamer' }, // 3: Player 4
+  { realName: '', ign: '', mlbbId: '', lane: 'Jungler' }, // 4: Player 5
+  { realName: '', ign: '', mlbbId: '', lane: 'Substitute' }, // 5: Substitute 1
+  { realName: '', ign: '', mlbbId: '', lane: 'Substitute' }, // 6: Substitute 2
 ];
 
 export const RegistrationForm: React.FC<RegistrationFormProps> = ({
@@ -229,7 +231,21 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
     return Object.keys(errors).length === 0;
   };
 
-  // Step 3 Validation (5 Main Players)
+  // Check if Super Admin requires player photos
+  const [requirePlayerPhotos] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem('wow_tournament_settings_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return Boolean(parsed.requirePlayerPhotos);
+        }
+      } catch {}
+    }
+    return false;
+  });
+
+  // Step 3 Validation (5 Main Players - MANDATORY)
   const validateStep3 = (): boolean => {
     const errors: Record<string, string> = {};
     for (let i = 0; i < 5; i++) {
@@ -237,6 +253,10 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
       if (!p.realName.trim()) errors[`p_${i}_realName`] = 'Real Name is required.';
       if (!p.ign.trim()) errors[`p_${i}_ign`] = 'In-Game Name (IGN) is required.';
       if (!p.mlbbId.trim()) errors[`p_${i}_mlbbId`] = 'Mobile Legends ID is required.';
+      if (!p.lane) errors[`p_${i}_lane`] = 'Lane / Role is required.';
+      if (requirePlayerPhotos && !p.photoBase64 && !p.photoPreviewUrl) {
+        errors[`p_${i}_photo`] = 'Player photo is required by tournament admin.';
+      }
     }
 
     // Check duplicate MLBB IDs among first 5
@@ -251,28 +271,55 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
       }
     }
 
+    // Section D Validation Rules:
+    // All 5 main roles must be assigned
+    // No duplicate roles among the 5 main starters
+    const assignedRoles = new Set<string>();
+    const requiredRoles = ['Gold Lane', 'EXP Lane', 'Mid Lane', 'Roamer', 'Jungler'];
+    for (let i = 0; i < 5; i++) {
+      const lane = formData.players[i].lane;
+      if (lane) {
+        if (assignedRoles.has(lane)) {
+          errors[`p_${i}_lane`] = `Duplicate role "${lane}".`;
+          errors.duplicate_lane = `Duplicate role "${lane}" detected. All 5 starters must have unique roles (Gold, EXP, Mid, Roamer, Jungler).`;
+        }
+        assignedRoles.add(lane);
+      }
+    }
+    for (const reqRole of requiredRoles) {
+      if (!assignedRoles.has(reqRole)) {
+        errors.missing_lane = `Role "${reqRole}" is not assigned. All 5 starting roles (Gold Lane, EXP Lane, Mid Lane, Roamer, Jungler) are mandatory.`;
+      }
+    }
+
     setStepErrors(errors);
     return Object.keys(errors).length === 0;
   };
 
-  // Step 4 Validation (2 Substitutes)
+  // Step 4 Validation (Substitutes are OPTIONAL)
   const validateStep4 = (): boolean => {
     const errors: Record<string, string> = {};
-    // Substitutes are at index 5 and 6
+    // Substitutes are at index 5 and 6 - only validate if user enters data for that substitute
     for (let i = 5; i <= 6; i++) {
       const p = formData.players[i];
-      if (!p.realName.trim()) errors[`p_${i}_realName`] = 'Real Name is required.';
-      if (!p.ign.trim()) errors[`p_${i}_ign`] = 'In-Game Name (IGN) is required.';
-      if (!p.mlbbId.trim()) errors[`p_${i}_mlbbId`] = 'Mobile Legends ID is required.';
+      const hasAnyField = Boolean(p.realName.trim() || p.ign.trim() || p.mlbbId.trim() || p.photoBase64);
+      if (hasAnyField) {
+        if (!p.realName.trim()) errors[`p_${i}_realName`] = 'Real Name is required if adding substitute.';
+        if (!p.ign.trim()) errors[`p_${i}_ign`] = 'In-Game Name (IGN) is required if adding substitute.';
+        if (!p.mlbbId.trim()) errors[`p_${i}_mlbbId`] = 'Mobile Legends ID is required if adding substitute.';
+        if (requirePlayerPhotos && !p.photoBase64 && !p.photoPreviewUrl) {
+          errors[`p_${i}_photo`] = 'Player photo is required if adding substitute.';
+        }
+      }
     }
 
-    // Check duplicate MLBB IDs across all 7 players
+    // Check duplicate MLBB IDs across all players that provided an ID
     const allIds = new Set<string>();
     for (let i = 0; i < 7; i++) {
       const id = formData.players[i].mlbbId.trim();
       if (id) {
         if (allIds.has(id)) {
-          errors.duplicate_mlbb = `Duplicate MLBB ID "${id}" detected in roster. All 7 player accounts must be unique.`;
+          errors.duplicate_mlbb = `Duplicate MLBB ID "${id}" detected in roster. All player accounts must be unique.`;
         }
         allIds.add(id);
       }
@@ -349,12 +396,35 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
         <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#E63946]">
           TOURNAMENT CAPACITY REACHED
         </span>
-        <h2 className="text-3xl sm:text-4xl font-black font-display uppercase tracking-tight text-white mt-1 mb-4">
-          REGISTRATION CLOSED
+        <h2 className="text-2xl sm:text-3xl font-black font-display uppercase tracking-tight text-white mt-1 mb-2">
+          Registration Closed
         </h2>
-        <p className="text-sm text-[#A1A1AA] max-w-lg mx-auto leading-relaxed">
-          Whispers of War has reached its official capacity of {capacity.limit} registered squads.
-          All slots are currently under referee verification.
+        <p className="text-base text-white/90 font-medium mb-6">
+          All {capacity.limit} tournament slots have been filled.
+        </p>
+
+        {/* Dynamic Approved Count & Remaining Slots (Requirement 4) */}
+        <div className="max-w-md mx-auto grid grid-cols-2 gap-3 mb-6 p-4 rounded-xl bg-[#140608] border border-[#C1121F]/30">
+          <div className="p-3 rounded-lg bg-black/50 border border-white/5">
+            <span className="text-[11px] text-[#A1A1AA] uppercase font-mono block">
+              Approved Teams
+            </span>
+            <span className="text-lg font-black text-white font-display">
+              {capacity.approvedCount} / {capacity.limit}
+            </span>
+          </div>
+          <div className="p-3 rounded-lg bg-black/50 border border-white/5">
+            <span className="text-[11px] text-[#A1A1AA] uppercase font-mono block">
+              Remaining Slots
+            </span>
+            <span className="text-lg font-black text-[#E63946] font-display">
+              {capacity.remainingSlots}
+            </span>
+          </div>
+        </div>
+
+        <p className="text-xs text-[#A1A1AA] max-w-lg mx-auto leading-relaxed">
+          The official Whispers of War team limit has been fulfilled. Teams will now advance into the Group Stage draw.
         </p>
         <div className="mt-8 flex justify-center">
           {onCancel && (
@@ -466,19 +536,39 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
         </div>
       )}
 
-      {/* Capacity tracker pill */}
+      {/* Capacity tracker pill & notice (Requirements 1, 2, 3, 5) */}
       {capacity && (
-        <div className="mb-6 flex items-center justify-between p-3 rounded-lg bg-[#121212] border border-white/[0.06] text-xs">
-          <div className="flex items-center gap-2 text-[#A1A1AA]">
-            <Users className="w-4 h-4 text-[#E63946]" />
-            <span>Squad Capacity:</span>
-            <strong className="text-white">
-              {capacity.registeredCount} / {capacity.limit} Teams
-            </strong>
+        <div className="mb-6 space-y-3">
+          <div className="flex flex-wrap items-center justify-between p-3.5 rounded-xl bg-[#121212] border border-white/[0.08] text-xs gap-3">
+            <div className="flex items-center gap-2.5 text-[#A1A1AA]">
+              <Users className="w-4 h-4 text-[#E63946]" />
+              <span>Approved Teams:</span>
+              <strong className="text-white font-mono text-sm">
+                {capacity.approvedCount} / {capacity.limit}
+              </strong>
+            </div>
+            <div className="flex items-center gap-2 text-[#A1A1AA]">
+              <span>Remaining Slots:</span>
+              <span className="px-2.5 py-0.5 rounded-[2px] bg-[#C1121F]/20 text-[#E63946] border border-[#E63946]/30 text-xs font-black font-mono">
+                {capacity.remainingSlots}
+              </span>
+            </div>
           </div>
-          <span className="text-[11px] text-[#E63946] font-bold uppercase tracking-wider">
-            {capacity.remainingSlots} SLOTS REMAINING
-          </span>
+
+          {/* Requirement 1: Only show notice when registrations exceed 16 teams */}
+          {capacity.registeredCount > capacity.limit && !capacity.isFull && (
+            <div className="p-4 rounded-xl bg-[#17090B] border border-amber-500/40 text-xs flex items-start gap-3 shadow-md">
+              <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <span className="font-bold text-amber-300 uppercase tracking-wider block">
+                  Tournament Capacity Reached
+                </span>
+                <p className="text-[#D4D4D8] leading-relaxed">
+                  More than {capacity.limit} teams have registered ({capacity.registeredCount} teams submitted). Registration submissions are still being accepted, but only {capacity.limit} teams will be selected for participation in the tournament.
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -507,7 +597,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
               </label>
               <input
                 type="text"
-                value={formData.teamName}
+                value={formData.teamName || ''}
                 onChange={(e) => {
                   setFormData({ ...formData, teamName: e.target.value });
                   setStepErrors((prev) => ({ ...prev, teamName: '' }));
@@ -530,7 +620,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
               </label>
               <input
                 type="text"
-                value={formData.clanName}
+                value={formData.clanName || ''}
                 onChange={(e) => setFormData({ ...formData, clanName: e.target.value })}
                 placeholder="e.g. Apex Gaming Club"
                 className="w-full px-4 py-3 rounded-xl bg-[#121212] border border-white/10 text-white text-sm focus:outline-none focus:ring-1 focus:ring-[#E63946] hover:border-white/20 transition-colors"
@@ -633,7 +723,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
               </label>
               <input
                 type="text"
-                value={formData.captainName}
+                value={formData.captainName || ''}
                 onChange={(e) => handleCaptainNameChange(e.target.value)}
                 placeholder="e.g. Kasun Perera"
                 className={cn(
@@ -653,7 +743,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
               </label>
               <input
                 type="email"
-                value={formData.captainEmail}
+                value={formData.captainEmail || ''}
                 onChange={(e) => {
                   setFormData({ ...formData, captainEmail: e.target.value });
                   setStepErrors((prev) => ({ ...prev, captainEmail: '' }));
@@ -681,7 +771,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                 </label>
                 <input
                   type="tel"
-                  value={formData.captainPhone}
+                  value={formData.captainPhone || ''}
                   onChange={(e) => {
                     setFormData({ ...formData, captainPhone: e.target.value });
                     setStepErrors((prev) => ({ ...prev, captainPhone: '' }));
@@ -704,7 +794,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                 </label>
                 <input
                   type="tel"
-                  value={formData.captainAltPhone}
+                  value={formData.captainAltPhone || ''}
                   onChange={(e) => {
                     setFormData({ ...formData, captainAltPhone: e.target.value });
                     setStepErrors((prev) => ({ ...prev, captainAltPhone: '' }));
@@ -746,6 +836,18 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
               </div>
             )}
 
+            {stepErrors.duplicate_lane && (
+              <div className="p-3 rounded-lg bg-[#140608] border border-[#E63946] text-xs text-[#E63946]">
+                {stepErrors.duplicate_lane}
+              </div>
+            )}
+
+            {stepErrors.missing_lane && (
+              <div className="p-3 rounded-lg bg-[#140608] border border-[#E63946] text-xs text-[#E63946]">
+                {stepErrors.missing_lane}
+              </div>
+            )}
+
             <div className="space-y-4">
               {[0, 1, 2, 3, 4].map((idx) => {
                 const isCaptain = idx === 0;
@@ -764,6 +866,9 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                         <span className="text-xs font-bold uppercase tracking-wider text-white font-display">
                           {isCaptain ? 'PLAYER 1 — CAPTAIN' : `PLAYER ${idx + 1}`}
                         </span>
+                        <div className="ml-2 hidden sm:flex items-center gap-1.5 px-2 py-0.5 rounded bg-black/40 border border-white/10">
+                          <LaneIcon lane={player.lane || 'Gold Lane'} size="xs" showLabel />
+                        </div>
                       </div>
                       {isCaptain && (
                         <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#C1121F]/20 text-[#E63946] border border-[#C1121F]/40">
@@ -772,7 +877,33 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      {/* Lane / Role */}
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#A1A1AA] uppercase mb-1">
+                          Lane / Role <span className="text-[#E63946]">*</span>
+                        </label>
+                        <select
+                          value={player.lane || 'Gold Lane'}
+                          onChange={(e) => updatePlayer(idx, 'lane', e.target.value as MLBBLaneRole)}
+                          className={cn(
+                            'w-full px-3 py-2 rounded-lg bg-[#0A0A0A] border text-xs text-white focus:outline-none focus:ring-1 focus:ring-[#E63946]',
+                            stepErrors[`p_${idx}_lane`] ? 'border-[#E63946]' : 'border-white/10'
+                          )}
+                        >
+                          <option value="Gold Lane">Gold Lane</option>
+                          <option value="EXP Lane">EXP Lane</option>
+                          <option value="Mid Lane">Mid Lane</option>
+                          <option value="Roamer">Roamer</option>
+                          <option value="Jungler">Jungler</option>
+                        </select>
+                        {stepErrors[`p_${idx}_lane`] && (
+                          <span className="text-[10px] text-[#E63946] mt-0.5 block">
+                            {stepErrors[`p_${idx}_lane`]}
+                          </span>
+                        )}
+                      </div>
+
                       {/* Real Name */}
                       <div>
                         <label className="block text-[11px] font-semibold text-[#A1A1AA] uppercase mb-1">
@@ -780,7 +911,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                         </label>
                         <input
                           type="text"
-                          value={player.realName}
+                          value={player.realName || ''}
                           onChange={(e) => updatePlayer(idx, 'realName', e.target.value)}
                           placeholder="Real Name"
                           disabled={isCaptain}
@@ -803,7 +934,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                         </label>
                         <input
                           type="text"
-                          value={player.ign}
+                          value={player.ign || ''}
                           onChange={(e) => updatePlayer(idx, 'ign', e.target.value)}
                           placeholder="IGN (Exact spelling)"
                           className={cn(
@@ -820,7 +951,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                         </label>
                         <input
                           type="text"
-                          value={player.mlbbId}
+                          value={player.mlbbId || ''}
                           onChange={(e) => updatePlayer(idx, 'mlbbId', e.target.value)}
                           placeholder="e.g. 12345678 (1234)"
                           className={cn(
@@ -853,7 +984,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                         ) : (
                           <label className="flex items-center gap-1.5 text-[11px] text-[#A1A1AA] hover:text-white cursor-pointer">
                             <ImageIcon className="w-3.5 h-3.5 text-[#E63946]" />
-                            <span>Add Photo (Optional)</span>
+                            <span>Add Photo {requirePlayerPhotos ? <strong className="text-[#E63946] font-bold">(Required)</strong> : '(Optional)'}</span>
                             <input
                               type="file"
                               accept="image/png,image/jpeg,image/jpg,image/webp"
@@ -861,6 +992,11 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                               className="hidden"
                             />
                           </label>
+                        )}
+                        {stepErrors[`p_${idx}_photo`] && (
+                          <span className="text-[10px] text-[#E63946] block ml-2">
+                            {stepErrors[`p_${idx}_photo`]}
+                          </span>
                         )}
                       </div>
                       <span className="text-[10px] text-[#71717A]">Role: Starting Roster</span>
@@ -882,10 +1018,10 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                 STEP 4 OF 5
               </span>
               <h3 className="text-xl sm:text-2xl font-bold font-display uppercase tracking-wide text-white">
-                SUBSTITUTE ROSTER (2 REQUIRED)
+                SUBSTITUTE PLAYERS (OPTIONAL)
               </h3>
               <p className="text-xs sm:text-sm text-[#A1A1AA] mt-1">
-                The tournament roster requires exactly 5 main players and 2 substitutes. Both substitute records are mandatory for competitive backup.
+                The 5 starting main players are mandatory. Substitute players (up to 2) are completely optional for roster backup. If you do not have substitutes, click Next to proceed to Review.
               </p>
             </div>
 
@@ -911,25 +1047,49 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                           #{idx + 1}
                         </span>
                         <span className="text-xs font-bold uppercase tracking-wider text-white font-display">
-                          SUBSTITUTE {subNum}
+                          SUBSTITUTE {subNum} (OPTIONAL)
                         </span>
                       </div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-white/[0.04] text-[#A1A1AA] border border-white/10">
-                        OFFICIAL RESERVE
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-white/[0.04] text-[#A1A1AA] border border-white/10">
+                          OPTIONAL RESERVE
+                        </span>
+                        <div className="hidden sm:flex items-center gap-1.5 px-2 py-0.5 rounded bg-black/40 border border-white/10">
+                          <LaneIcon lane={player.lane || 'Substitute'} size="xs" showLabel />
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      {/* Role / Lane */}
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#A1A1AA] uppercase mb-1">
+                          Role
+                        </label>
+                        <select
+                          value={player.lane || 'Substitute'}
+                          onChange={(e) => updatePlayer(idx, 'lane', e.target.value as MLBBLaneRole)}
+                          className="w-full px-3 py-2 rounded-lg bg-[#0A0A0A] border border-white/10 text-xs text-white focus:outline-none focus:ring-1 focus:ring-[#E63946]"
+                        >
+                          <option value="Substitute">Substitute (Flex)</option>
+                          <option value="Gold Lane">Gold Lane</option>
+                          <option value="EXP Lane">EXP Lane</option>
+                          <option value="Mid Lane">Mid Lane</option>
+                          <option value="Roamer">Roamer</option>
+                          <option value="Jungler">Jungler</option>
+                        </select>
+                      </div>
+
                       {/* Real Name */}
                       <div>
                         <label className="block text-[11px] font-semibold text-[#A1A1AA] uppercase mb-1">
-                          Real Name <span className="text-[#E63946]">*</span>
+                          Real Name <span className="text-[#71717A] text-[10px] lowercase font-normal">(optional)</span>
                         </label>
                         <input
                           type="text"
-                          value={player.realName}
+                          value={player.realName || ''}
                           onChange={(e) => updatePlayer(idx, 'realName', e.target.value)}
-                          placeholder="Real Name"
+                          placeholder="Real Name (Optional)"
                           className={cn(
                             'w-full px-3 py-2 rounded-lg bg-[#0A0A0A] border text-xs text-white focus:outline-none focus:ring-1 focus:ring-[#E63946]',
                             stepErrors[`p_${idx}_realName`] ? 'border-[#E63946]' : 'border-white/10'
@@ -940,13 +1100,13 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                       {/* IGN */}
                       <div>
                         <label className="block text-[11px] font-semibold text-[#A1A1AA] uppercase mb-1">
-                          In-Game Name (IGN) <span className="text-[#E63946]">*</span>
+                          In-Game Name (IGN) <span className="text-[#71717A] text-[10px] lowercase font-normal">(optional)</span>
                         </label>
                         <input
                           type="text"
-                          value={player.ign}
+                          value={player.ign || ''}
                           onChange={(e) => updatePlayer(idx, 'ign', e.target.value)}
-                          placeholder="IGN"
+                          placeholder="IGN (Optional)"
                           className={cn(
                             'w-full px-3 py-2 rounded-lg bg-[#0A0A0A] border text-xs text-white focus:outline-none focus:ring-1 focus:ring-[#E63946]',
                             stepErrors[`p_${idx}_ign`] ? 'border-[#E63946]' : 'border-white/10'
@@ -957,11 +1117,11 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                       {/* MLBB ID */}
                       <div>
                         <label className="block text-[11px] font-semibold text-[#A1A1AA] uppercase mb-1">
-                          Mobile Legends ID <span className="text-[#E63946]">*</span>
+                          Mobile Legends ID <span className="text-[#71717A] text-[10px] lowercase font-normal">(optional)</span>
                         </label>
                         <input
                           type="text"
-                          value={player.mlbbId}
+                          value={player.mlbbId || ''}
                           onChange={(e) => updatePlayer(idx, 'mlbbId', e.target.value)}
                           placeholder="e.g. 98765432 (5678)"
                           className={cn(
@@ -994,7 +1154,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                         ) : (
                           <label className="flex items-center gap-1.5 text-[11px] text-[#A1A1AA] hover:text-white cursor-pointer">
                             <ImageIcon className="w-3.5 h-3.5 text-[#E63946]" />
-                            <span>Add Photo (Optional)</span>
+                            <span>Add Photo {requirePlayerPhotos ? <strong className="text-[#E63946] font-bold">(Required)</strong> : '(Optional)'}</span>
                             <input
                               type="file"
                               accept="image/png,image/jpeg,image/jpg,image/webp"
@@ -1002,6 +1162,11 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                               className="hidden"
                             />
                           </label>
+                        )}
+                        {stepErrors[`p_${idx}_photo`] && (
+                          <span className="text-[10px] text-[#E63946] block ml-2">
+                            {stepErrors[`p_${idx}_photo`]}
+                          </span>
                         )}
                       </div>
                       <span className="text-[10px] text-[#71717A]">Role: Official Substitute</span>
@@ -1078,18 +1243,23 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                       {formData.players.map((p, idx) => (
                         <tr key={idx} className="hover:bg-white/[0.02]">
                           <td className="py-2 px-3">
-                            <span
-                              className={cn(
-                                'text-[10px] font-bold uppercase px-1.5 py-0.5 rounded',
-                                idx === 0
-                                  ? 'bg-[#C1121F]/20 text-[#E63946]'
-                                  : idx < 5
-                                  ? 'bg-white/[0.04] text-white'
-                                  : 'bg-white/[0.02] text-[#A1A1AA]'
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={cn(
+                                  'text-[10px] font-bold uppercase px-1.5 py-0.5 rounded',
+                                  idx === 0
+                                    ? 'bg-[#C1121F]/20 text-[#E63946]'
+                                    : idx < 5
+                                    ? 'bg-white/[0.04] text-white'
+                                    : 'bg-white/[0.02] text-[#A1A1AA]'
+                                )}
+                              >
+                                {idx === 0 ? 'Captain' : idx < 5 ? `Starter ${idx + 1}` : `Sub ${idx - 4}`}
+                              </span>
+                              {p.lane && (
+                                <LaneIcon lane={p.lane} size="xs" showLabel />
                               )}
-                            >
-                              {idx === 0 ? 'Captain' : idx < 5 ? `Starter ${idx + 1}` : `Sub ${idx - 4}`}
-                            </span>
+                            </div>
                           </td>
                           <td className="py-2 px-3 font-medium text-white">{p.realName}</td>
                           <td className="py-2 px-3 text-[#A1A1AA]">{p.ign}</td>

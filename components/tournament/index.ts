@@ -12,6 +12,9 @@ export * from './BracketPreview';
 export * from './RegistrationCTA';
 export * from './MatchCard';
 export * from './MatchDetailsModal';
+export * from './CreateMatchModal';
+export * from './ResolveTieModal';
+export * from './EditStandingsModal';
 
 export interface TournamentComponentProps {
   className?: string;

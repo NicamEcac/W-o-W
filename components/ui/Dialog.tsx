@@ -52,14 +52,14 @@ export const Dialog: React.FC<DialogProps> = ({
       <div className="flex flex-col items-center text-center">
         <div
           className={cn(
-            'w-12 h-12 rounded-xl flex items-center justify-center border mb-4',
+            'w-12 h-12 flex items-center justify-center border mb-4 rotate-45 [&>*]:-rotate-45',
             iconConfig.bg
           )}
         >
           {iconConfig.icon}
         </div>
 
-        <h3 className="text-xl font-bold tracking-tight text-white uppercase font-display mb-2">
+        <h3 className="font-impact text-3xl leading-none text-white uppercase mb-3 mt-2">
           {title}
         </h3>
 

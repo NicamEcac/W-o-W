@@ -19,6 +19,11 @@ export interface BracketTeamSlot {
   isDetermined: boolean;
   isWinner?: boolean;
   isEliminated?: boolean;
+  points?: number;
+  totalKills?: number;
+  sourceCode?: string;
+  standingRank?: number;
+  isTopSeed?: boolean;
 }
 
 export interface BracketProgression {
@@ -39,9 +44,9 @@ export interface BracketMatch {
   bracketType: BracketType;
   teamA: BracketTeamSlot;
   teamB: BracketTeamSlot;
-  scoreA: number; // 0, 1, 2
-  scoreB: number; // 0, 1, 2
-  format: 'BO3';
+  scoreA: number; // 0, 1, 2, 3
+  scoreB: number; // 0, 1, 2, 3
+  format: 'BO3' | 'BO5';
   status: BracketMatchStatus;
   winner?: BracketTeamSlot;
   loser?: BracketTeamSlot;
@@ -56,6 +61,8 @@ export interface BracketMatch {
   timezone: 'Asia/Colombo';
   isWalkover?: boolean;
   walkoverWinnerId?: string;
+  isPublished?: boolean;
+  venue?: string;
   notes?: string;
 }
 

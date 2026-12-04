@@ -16,15 +16,15 @@ export const Badge: React.FC<BadgeProps> = ({
   ...props
 }) => {
   const sizeClasses = {
-    sm: 'text-[11px] px-2.5 py-0.5 font-semibold',
-    md: 'text-xs px-3 py-1 font-semibold',
+    sm: 'text-[10px] px-2 py-0.5 font-bold',
+    md: 'text-[11px] px-2.5 py-1 font-bold',
   }[size];
 
   const variantClasses = {
     crimson:
-      'bg-[#7F1D1D]/30 text-[#E63946] border border-[#C1121F]/40 shadow-[0_0_12px_rgba(193,18,31,0.15)]',
+      'bg-[#E11D2E]/15 text-[#FF4D5A] border border-[#E11D2E]/50',
     surface:
-      'bg-[#181818] text-[#FFFFFF] border border-white/10',
+      'bg-black/60 text-white border border-white/12',
     outline:
       'bg-transparent text-[#A1A1AA] border border-white/15',
     dark:
@@ -34,7 +34,7 @@ export const Badge: React.FC<BadgeProps> = ({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full uppercase tracking-wider whitespace-nowrap select-none',
+        'inline-flex items-center gap-1.5 rounded-[2px] font-tech uppercase tracking-[0.18em] whitespace-nowrap select-none',
         sizeClasses,
         variantClasses,
         className

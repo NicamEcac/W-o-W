@@ -28,9 +28,9 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ) => {
     // 2x padding ratio strictly followed: py-2 px-4, py-2.5 px-5, py-3 px-6
     const sizeClasses = {
-      sm: 'py-2 px-4 text-xs font-semibold uppercase tracking-wider',
-      md: 'py-2.5 px-5 text-sm font-semibold uppercase tracking-wider',
-      lg: 'py-3.5 px-7 text-base font-bold uppercase tracking-wider',
+      sm: 'py-2 px-4 text-xs font-semibold uppercase tracking-[0.14em]',
+      md: 'py-2.5 px-5 text-sm font-semibold uppercase tracking-[0.14em]',
+      lg: 'py-3.5 px-7 text-base font-bold uppercase tracking-[0.14em]',
     }[size];
 
     const variantClasses = {
@@ -52,7 +52,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         type={type}
         disabled={disabled || isLoading}
         className={cn(
-          'inline-flex items-center justify-center rounded-lg whitespace-nowrap transition-all duration-200 cursor-pointer select-none',
+          'inline-flex items-center justify-center rounded-[4px] font-tech whitespace-nowrap transition-all duration-200 cursor-pointer select-none',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E63946] focus-visible:ring-offset-2 focus-visible:ring-offset-[#050505]',
           'disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none active:scale-[0.98]',
           sizeClasses,

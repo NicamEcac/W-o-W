@@ -27,7 +27,7 @@ export const TournamentFormatTimeline: React.FC<TournamentFormatTimelineProps> =
               {!isLast && (
                 <div
                   aria-hidden="true"
-                  className="absolute top-7 left-1/2 w-full h-[2px] bg-gradient-to-r from-[#C1121F]/60 to-white/10 z-0 pointer-events-none"
+                  className="absolute top-7 left-1/2 w-full h-px bg-gradient-to-r from-[#E11D2E] to-white/10 z-0 pointer-events-none"
                 />
               )}
 
@@ -74,7 +74,7 @@ export const TournamentFormatTimeline: React.FC<TournamentFormatTimelineProps> =
                       </span>
                     )}
                   </div>
-                  <h4 className="text-sm font-bold font-display text-white tracking-wide uppercase leading-tight">
+                  <h4 className="font-impact text-2xl text-white tracking-wide uppercase leading-[0.95]">
                     {stage.title}
                   </h4>
                   <p className="mt-2 text-[11px] text-[#A1A1AA] leading-relaxed">
@@ -139,7 +139,7 @@ export const TournamentFormatTimeline: React.FC<TournamentFormatTimelineProps> =
                   )}
                 </div>
 
-                <h4 className="text-base font-bold font-display uppercase text-white">
+                <h4 className="font-impact text-2xl uppercase text-white leading-none">
                   {stage.title}
                 </h4>
 

@@ -65,7 +65,7 @@ export const Modal: React.FC<ModalProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 bg-[#050505]/85 backdrop-blur-md"
+            className="fixed inset-0 bg-[#030303]/90 backdrop-blur-sm"
             onClick={onClose}
           />
 
@@ -76,17 +76,21 @@ export const Modal: React.FC<ModalProps> = ({
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
             className={cn(
-              'relative w-full z-10 rounded-2xl bg-[#0B0B0B] border border-white/10 p-6 sm:p-8',
-              'shadow-[0_20px_60px_rgba(0,0,0,0.8),0_0_40px_rgba(193,18,31,0.1)]',
+              'relative w-full z-10 rounded-none bg-[#0A0A0A] border border-white/10 p-6 sm:p-8 overflow-hidden',
+              'shadow-[0_30px_80px_rgba(0,0,0,0.9)]',
               maxWidthClasses
             )}
           >
+            {/* Red top edge + HUD corners */}
+            <span aria-hidden="true" className="absolute top-0 left-0 h-[3px] w-1/3 bg-[#E11D2E] [clip-path:polygon(0_0,100%_0,calc(100%-6px)_100%,0_100%)]" />
+            <span aria-hidden="true" className="absolute bottom-3 right-3 w-3 h-3 border-b border-r border-white/25" />
+
             {/* Header */}
             {(title || showCloseButton) && (
               <div className="flex items-start justify-between gap-4 pb-4 border-b border-white/[0.08] mb-6">
                 <div>
                   {title && (
-                    <h3 className="text-xl font-bold tracking-tight text-white uppercase font-display">
+                    <h3 className="font-impact text-3xl leading-none text-white uppercase">
                       {title}
                     </h3>
                   )}
@@ -102,7 +106,7 @@ export const Modal: React.FC<ModalProps> = ({
                     type="button"
                     onClick={onClose}
                     aria-label="Close dialog"
-                    className="p-1.5 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E63946]"
+                    className="p-1.5 border border-white/10 text-[#A1A1AA] hover:text-white hover:border-[#E63946] hover:bg-[#E63946]/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E63946]"
                   >
                     <X className="w-5 h-5" />
                   </button>

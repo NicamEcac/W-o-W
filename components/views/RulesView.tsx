@@ -69,8 +69,8 @@ export const RULES_DATA: RuleSectionItem[] = [
           text: 'The top two (2) highest-ranked teams from each group at the conclusion of all round-robin fixtures automatically qualify for the 8-team Knockout Stage. Teams finishing 3rd and 4th are eliminated.',
         },
         {
-          subtitle: 'Knockout Bracket Seeding',
-          text: 'Quarterfinals are paired strictly according to the official formula: QF1 (A1 vs B2), QF2 (B1 vs A2), QF3 (C1 vs D2), and QF4 (D1 vs C2).',
+          subtitle: 'Knockout Stage & Contenders for Finals',
+          text: 'The top 2 squads from each group advance to the Knockout Stage (4 × BO3: A1 vs B2, B1 vs A2, C1 vs D2, D1 vs C2). Winning teams earn the official Contenders for Finals designation and advance to Double Elimination.',
         },
       ],
     },
