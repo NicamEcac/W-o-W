@@ -1,0 +1,11 @@
+# Dependencies and build output (Vercel installs and builds these itself)
+node_modules/
+dist/
+
+# Local settings
+.env
+.env.local
+.DS_Store
+
+# Source logo files (the website uses public/assets/brand)
+logos and stuff/
