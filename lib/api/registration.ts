@@ -104,7 +104,7 @@ export async function getTournamentCapacity(): Promise<TournamentCapacity> {
 
   // Check local registrations count:
   // Approved teams count towards tournament slots (16 teams).
-  // Total applications are accepted with a queue/overflow buffer (up to 32 squads) so admin can reject/approve as needed.
+  // Any number of teams can register; the admins choose which ones to approve.
   let approvedCount = 0;
   let totalSubmissions = 0;
   try {
@@ -268,7 +268,7 @@ export async function submitTeamRegistration(
       };
 
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 12000);
+      const timeoutId = setTimeout(() => controller.abort(), 120000);
 
       const response = await fetch(APPS_SCRIPT_URL, {
         method: 'POST',
@@ -394,14 +394,23 @@ export async function submitTeamRegistration(
 
           return json;
         }
+        // The backend refused the team (closed, full, duplicate...): show the real reason
+        return { ...json, success: false, message: json.message || 'Registration was not accepted. Please try again.' };
       }
+      throw new Error('Backend HTTP ' + response.status);
     } catch (networkErr: unknown) {
-      console.warn('Google Apps Script request bypassed or timed out, preserving registration in reliable local store:', networkErr);
-      // Fall through to seamless local persistence to prevent page crash!
+      // Never report success unless the backend has saved the team
+      console.warn('Registration could not be confirmed:', networkErr);
+      return {
+        success: false,
+        errorCode: 'NETWORK_ERROR',
+        message:
+          'We could not confirm your registration. Check your email for a confirmation first. If there is none after a few minutes, press submit again.',
+      };
     }
   }
 
-  // 3. Robust Client-Side Persistent Execution (Guarantees zero crashes & 100% submission stability)
+  // 3. No backend configured (local development only): keep the registration in this browser
   await new Promise((resolve) => setTimeout(resolve, 600));
 
   // Read existing mock registrations from localStorage

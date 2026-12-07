@@ -92,6 +92,8 @@ export interface TournamentSettings {
   defaultMatchDuration: string; // e.g. "18:00"
   groupsInformed?: boolean;
   groupsInformedAt?: string;
+  /** Super Admin switch: visitors only see the looping intro */
+  siteShutdown?: boolean;
   requirePlayerPhotos?: boolean; // Super Admin toggle: true = Mandatory, false/undefined = Optional
 }
 

@@ -113,7 +113,7 @@ function doPost(e) {
       return jsonResponse({
         success: true,
         status: 'active',
-        version: '2.4.0',
+        version: '2.5.0',
         tournament: CONFIG.TOURNAMENT_NAME,
         organizer: CONFIG.ORGANIZER_NAME,
         supportedActions: [
@@ -319,7 +319,7 @@ function doPost(e) {
             time: time,
             venue: venue,
           });
-          sendEmailSafe(teamACaptainEmail, `📅 Whispers of War — Match Notice: ${teamA} vs ${teamB}`, '', {
+          sendEmailSafe(teamACaptainEmail, `Whispers of War — Match schedule: ${teamA} vs ${teamB}`, '', {
             htmlBody: htmlA,
           });
           emailsSent++;
@@ -338,7 +338,7 @@ function doPost(e) {
             time: time,
             venue: venue,
           });
-          sendEmailSafe(teamBCaptainEmail, `📅 Whispers of War — Match Notice: ${teamA} vs ${teamB}`, '', {
+          sendEmailSafe(teamBCaptainEmail, `Whispers of War — Match schedule: ${teamA} vs ${teamB}`, '', {
             htmlBody: htmlB,
           });
           emailsSent++;
@@ -539,17 +539,11 @@ function handleTeamRegistration(data) {
   // Ensure Database Schema is initialized
   const sheets = initializeDatabaseSchema();
 
-  // 2. Check Team Capacity
-  const capacity = checkTournamentCapacity(sheets);
-  if (capacity.isFull) {
-    return {
-      success: false,
-      errorCode: 'TOURNAMENT_FULL',
-      message: `Registration is closed. The tournament has reached its configured limit of ${capacity.limit} squads.`,
-    };
-  }
+  // 2. Registration must be open. Any number of teams may register; only approvals are limited.
+  const blocked = registrationBlockedReason(sheets);
+  if (blocked) return blocked;
 
-  // Check for duplicate team name or captain email
+  // Check for duplicate team name or captain email (rejected teams may register again)
   const isDuplicate = checkDuplicateTeam(sheets.teams, data.teamName, data.captainEmail);
   if (isDuplicate) {
     return {
@@ -682,59 +676,91 @@ function handleTeamRegistration(data) {
   };
 }
 
-/**
- * Check Tournament Capacity
- */
-function checkTournamentCapacity(sheetsObj) {
-  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
-  const settingsSheet = (sheetsObj && sheetsObj.settings) || ss.getSheetByName(CONFIG.SHEETS.SETTINGS);
-  const teamsSheet = (sheetsObj && sheetsObj.teams) || ss.getSheetByName(CONFIG.SHEETS.TEAMS);
-
-  let limit = CONFIG.DEFAULT_TEAM_LIMIT;
-  if (settingsSheet) {
-    const data = settingsSheet.getDataRange().getValues();
-    for (let i = 1; i < data.length; i++) {
-      if (data[i][0] === 'TEAM_LIMIT') {
-        const val = parseInt(data[i][1], 10);
-        if (!isNaN(val) && val > 0) limit = val;
-        break;
-      }
+/** Tournament settings and teams as saved by the admin portal (shared state). */
+function readSharedTournament() {
+  const keys = readState().keys || {};
+  const parse = function (key, fallback) {
+    try {
+      return JSON.parse(keys[key] || '') || fallback;
+    } catch (e) {
+      return fallback;
     }
-  }
-
-  let activeCount = 0;
-  if (teamsSheet && teamsSheet.getLastRow() > 1) {
-    const statusCol = teamsSheet.getRange(2, 9, teamsSheet.getLastRow() - 1, 1).getValues();
-    for (let i = 0; i < statusCol.length; i++) {
-      const status = String(statusCol[i][0]).toUpperCase();
-      // Only APPROVED and UNDER_REVIEW count against capacity; REJECTED do not
-      if (status === 'APPROVED' || status === 'UNDER_REVIEW') {
-        activeCount++;
-      }
-    }
-  }
-
+  };
+  const teams = parse(SYNC.REGISTRATIONS_KEY, null);
   return {
-    limit: limit,
-    registeredCount: activeCount,
-    isFull: activeCount >= limit,
-    remainingSlots: Math.max(0, limit - activeCount),
+    settings: parse('wow_tournament_settings_v1', {}),
+    teams: Array.isArray(teams) ? teams : null,
   };
 }
 
 /**
- * Check for Duplicate Team Name or Captain Email
+ * Tournament capacity. Only APPROVED teams take a slot: any number of teams can register
+ * and the admins choose which ones to approve.
+ */
+function checkTournamentCapacity(sheetsObj) {
+  const shared = readSharedTournament();
+  const limit = Number(shared.settings.teamLimit) > 0 ? Number(shared.settings.teamLimit) : CONFIG.DEFAULT_TEAM_LIMIT;
+
+  let statuses;
+  if (shared.teams) {
+    statuses = shared.teams.map(function (t) { return String((t && t.status) || '').toUpperCase(); });
+  } else {
+    // Nothing shared yet: fall back to the Teams sheet
+    const teamsSheet = (sheetsObj && sheetsObj.teams) || SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName(CONFIG.SHEETS.TEAMS);
+    statuses = teamsSheet && teamsSheet.getLastRow() > 1
+      ? teamsSheet.getRange(2, 9, teamsSheet.getLastRow() - 1, 1).getValues().map(function (r) { return String(r[0]).toUpperCase(); })
+      : [];
+  }
+  const approved = statuses.filter(function (s) { return s === 'APPROVED'; }).length;
+  const waiting = statuses.filter(function (s) { return s === 'UNDER_REVIEW' || s === 'PENDING'; }).length;
+
+  return {
+    limit: limit,
+    approvedCount: approved,
+    registeredCount: approved + waiting,
+    isFull: approved >= limit,
+    remainingSlots: Math.max(0, limit - approved),
+  };
+}
+
+/** Why a new registration can't be accepted right now, or null if it can. */
+function registrationBlockedReason(sheets) {
+  const settings = readSharedTournament().settings;
+  const deadline = settings.registrationDeadline ? new Date(settings.registrationDeadline).getTime() : NaN;
+  if (settings.siteShutdown === true || settings.registrationOpen === false || (!isNaN(deadline) && Date.now() >= deadline)) {
+    return { success: false, errorCode: 'REGISTRATION_CLOSED', message: 'Registration is closed.' };
+  }
+  const capacity = checkTournamentCapacity(sheets);
+  if (capacity.isFull) {
+    return {
+      success: false,
+      errorCode: 'TOURNAMENT_FULL',
+      message: `Registration is closed. All ${capacity.limit} teams have been approved.`,
+    };
+  }
+  return null;
+}
+
+/**
+ * Check for Duplicate Team Name or Captain Email.
+ * Teams that were rejected or disqualified don't count, so they can register again.
  */
 function checkDuplicateTeam(teamsSheet, teamName, captainEmail) {
   if (teamsSheet.getLastRow() <= 1) return false;
 
-  const data = teamsSheet.getRange(2, 2, teamsSheet.getLastRow() - 1, 5).getValues();
+  const inactive = {};
+  (readSharedTournament().teams || []).forEach(function (t) {
+    if (t && (t.status === 'REJECTED' || t.status === 'DISQUALIFIED')) inactive[String(t.registrationId)] = true;
+  });
+
+  const data = teamsSheet.getRange(2, 1, teamsSheet.getLastRow() - 1, 6).getValues();
   const lowerTeam = teamName.toLowerCase().trim();
   const lowerEmail = captainEmail.toLowerCase().trim();
 
   for (let i = 0; i < data.length; i++) {
-    const existingTeam = String(data[i][0]).toLowerCase().trim();
-    const existingEmail = String(data[i][4]).toLowerCase().trim();
+    if (inactive[String(data[i][0]).trim()]) continue;
+    const existingTeam = String(data[i][1]).toLowerCase().trim();
+    const existingEmail = String(data[i][5]).toLowerCase().trim();
     if (existingTeam === lowerTeam || existingEmail === lowerEmail) {
       return true;
     }
@@ -903,7 +929,7 @@ function initializeDatabaseSchema() {
   if (settingsSheet.getLastRow() === 0) {
     settingsSheet.appendRow(['Key', 'Value', 'Description']);
     formatHeaderRow(settingsSheet);
-    settingsSheet.appendRow(['TEAM_LIMIT', '16', 'Maximum registered squads allowed']);
+    settingsSheet.appendRow(['TEAM_LIMIT', '16', 'Maximum approved squads (the admin portal setting is used first)']);
     settingsSheet.appendRow(['REGISTRATION_STATUS', 'OPEN', 'Current registration portal status']);
     settingsSheet.appendRow(['ADMIN_EMAIL', CONFIG.ADMIN_EMAIL, 'Email address for admin alerts']);
     settingsSheet.appendRow(['TOURNAMENT_DATE', '2026-10-20T18:00:00+05:30', 'Tournament kickoff date']);
@@ -946,7 +972,7 @@ function formatHeaderRow(sheet) {
 
 
 function sendCaptainUnderReviewEmail(info) {
-  const subject = `Whispers of War — Registration Under Review [${info.regId}]`;
+  const subject = `Whispers of War — Registration received [${info.regId}]`;
   const html = underReviewEmail(info);
   sendEmailSafe(info.captainEmail, subject, '', {
     htmlBody: html,
@@ -956,7 +982,7 @@ function sendCaptainUnderReviewEmail(info) {
 }
 
 function sendCaptainApprovalEmail(info) {
-  const subject = `Whispers of War — Squad Registration Approved! [${info.regId}]`;
+  const subject = `Whispers of War — Registration approved [${info.regId}]`;
   const html = approvedEmail(info);
   sendEmailSafe(info.captainEmail, subject, '', {
     htmlBody: html,
@@ -975,6 +1001,46 @@ function sendCaptainRejectionEmail(info) {
   });
 }
 
+// Emoji and other characters Gmail's script service turns into "??"
+const EMAIL_EMOJI = /(?:[\u{10000}-\u{10FFFF}\u2600-\u27BF]\uFE0F?\u200D?)+/gu;
+
+/** Plain, readable subject line: no emoji, fancy-font letters turned into normal ones. */
+function cleanEmailSubject(subject) {
+  const clean = String(subject || '')
+    .normalize('NFKC')
+    .replace(EMAIL_EMOJI, ' ')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return clean || 'Whispers of War';
+}
+
+/** Keeps emoji in the email body working by writing them as HTML codes. */
+function encodeHtmlEmoji(html) {
+  return String(html || '').replace(/[\u{10000}-\u{10FFFF}]/gu, function (ch) { return '&#' + ch.codePointAt(0) + ';'; });
+}
+
+/** Readable text version of an HTML email. Emails with no text version are more likely to be marked as spam. */
+function htmlToPlainText(html) {
+  return String(html || '')
+    .replace(/<(head|style|title)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, '$2: $1')
+    .replace(/<br\s*\/?>|<\/(p|div|tr|table)>/gi, '\n')
+    .replace(/<\/td>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&#8599;/g, '')
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /**
  * Universal safe email sender with GmailApp primary & MailApp fallback
  */
@@ -982,12 +1048,15 @@ function sendEmailSafe(to, subject, body, options) {
   if (!to || !isValidEmail(to)) {
     throw new Error('Invalid or missing recipient email address: ' + to);
   }
+  subject = cleanEmailSubject(subject);
+  body = String(body || '').trim() || htmlToPlainText(options && options.htmlBody);
+  body = body.replace(EMAIL_EMOJI, '');
   const opts = {
     name: (options && options.name) || CONFIG.ORGANIZER_NAME,
     replyTo: (options && options.replyTo) || CONFIG.ADMIN_EMAIL,
   };
   if (options && options.htmlBody) {
-    opts.htmlBody = options.htmlBody;
+    opts.htmlBody = encodeHtmlEmoji(options.htmlBody);
     // Attach the Whispers of War logos referenced as cid:wow-mark / cid:wow-wordmark
     const inlineImages = buildInlineImages(options.htmlBody);
     if (Object.keys(inlineImages).length) opts.inlineImages = inlineImages;

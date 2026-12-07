@@ -139,7 +139,6 @@ export function renderEmailLayout({ preheader, kicker, title, body, accent = RED
 <title>${esc(title)}</title>
 </head>
 <body style="margin:0;padding:0;background-color:#050505;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#050505;">${esc(preheader)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#050505;">
   <tr><td align="center" style="padding:24px 10px;">
     <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background-color:#0B0B0B;border:1px solid #1C1C1F;">
@@ -206,7 +205,7 @@ export function generateRegistrationReceivedEmail(params: {
   registrationId: string;
 }): GeneratedEmail {
   const { captainName, captainEmail, teamName, registrationId } = params;
-  const subject = 'Whispers of War — Registration Received & Under Review';
+  const subject = 'Whispers of War — Registration received';
   const body = [
     para(`Captain <strong style="color:#FFFFFF;">${esc(captainName)}</strong>, your squad has been received. Our referees are now verifying your roster and MLBB IDs.`),
     infoTable([
@@ -337,7 +336,7 @@ export function generateMatchScheduledEmail(params: {
 }): GeneratedEmail {
   const { captainName, captainEmail, teamA, teamB, stageName, groupOrBracket, format = 'BO3', date, time } = params;
   const isFinal = /grand final/i.test(stageName || '');
-  const subject = isFinal ? '🏆 Whispers of War — The Grand Final Is Set' : '📅 Whispers of War — Your Match Has Been Scheduled';
+  const subject = `Whispers of War — ${isFinal ? 'Grand Final' : 'Match'} schedule: ${teamA} vs ${teamB}`;
   const body = [
     para(`${captainName ? `Captain <strong style="color:#FFFFFF;">${esc(captainName)}</strong>, your` : 'Your'} next match is official.`),
     versus(teamA, teamB),
@@ -376,7 +375,7 @@ export function generateWinnerEmail(params: {
   const { captainName, captainEmail, teamName, opponentName, finalScore, stage, date } = params;
   const champion = /grand final/i.test(stage || '');
   const sc = parseScore(finalScore);
-  const subject = champion ? '🏆 Champions! You Won Whispers of War 2026' : '🏆 You Won Your Match — Whispers of War';
+  const subject = `Whispers of War — ${champion ? 'Grand Final' : 'Match'} result: ${teamName} vs ${opponentName}`;
   const body = [
     para(
       champion
@@ -419,7 +418,7 @@ export function generateLoserEmail(params: {
   const { captainName, captainEmail, teamName, opponentName, finalScore, stage, date } = params;
   const runnerUp = /grand final/i.test(stage || '');
   const sc = parseScore(finalScore);
-  const subject = runnerUp ? '🥈 Runners-up — Whispers of War 2026' : '⚔ Match Result — Whispers of War';
+  const subject = `Whispers of War — ${runnerUp ? 'Grand Final' : 'Match'} result: ${teamName} vs ${opponentName}`;
   const body = [
     para(
       runnerUp

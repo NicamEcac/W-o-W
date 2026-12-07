@@ -267,6 +267,15 @@ export function sanitizeRegistrations(stored: unknown): RegisteredTeamRecord[] {
   return result;
 }
 
+/** Message if every tournament place is already taken by an approved team, otherwise null. */
+function approvalLimitError(teams: RegisteredTeamRecord[], settings: TournamentSettings): string | null {
+  const limit = Number(settings?.teamLimit) || 16;
+  const approved = teams.filter((t) => t.status === 'APPROVED').length;
+  return approved >= limit
+    ? `${approved} of ${limit} teams are already approved. Reject or disqualify an approved team first, or raise the limit in Settings.`
+    : null;
+}
+
 /**
  * Primary React Hook providing comprehensive Admin data and functions
  */
@@ -406,6 +415,10 @@ export function useAdminStore() {
         return { success: true, emailSuccess: targetTeam.emailStatus === 'SENT' };
       }
 
+      // Any number of teams can register, but only teamLimit can be approved
+      const limitError = approvalLimitError(registrations, settings);
+      if (limitError) return { success: false, error: limitError };
+
       // Official approval email dispatch to Captain (WITHOUT group info)
       let emailSuccess = false;
       let emailErrorMsg: string | undefined;
@@ -510,7 +523,7 @@ export function useAdminStore() {
       notifyAdminStateChange();
       return { success: true, emailSuccess };
     },
-    [session, registrations, recordAuditLog]
+    [session, registrations, settings, recordAuditLog]
   );
 
   // DISQUALIFY TEAM (Super Admin can disqualify any team at any time)
@@ -604,6 +617,9 @@ export function useAdminStore() {
         return { success: false, error: `Registration ${registrationId} not found.` };
       }
 
+      const limitError = approvalLimitError(registrations, settings);
+      if (limitError) return { success: false, error: limitError };
+
       const targetTeam = registrations[teamIndex];
       const updatedTeam: RegisteredTeamRecord = {
         ...targetTeam,
@@ -635,7 +651,7 @@ export function useAdminStore() {
 
       return { success: true };
     },
-    [session, registrations, recordAuditLog]
+    [session, registrations, settings, recordAuditLog]
   );
 
   // INFORM TEAMS OF THEIR GROUPS (Triggered ONLY when Super Admin clicks the button once all 16 teams are grouped)
@@ -1047,8 +1063,8 @@ export function useAdminStore() {
         adminRole: session.user.role,
         action: 'UPDATE_SETTINGS',
         target: 'Tournament Settings Configuration',
-        oldResult: `Limit: ${settings.teamLimit}, RegOpen: ${settings.registrationOpen}`,
-        newResult: `Limit: ${updated.teamLimit}, RegOpen: ${updated.registrationOpen}, Date: ${updated.tournamentDate}`,
+        oldResult: `Limit: ${settings.teamLimit}, RegOpen: ${settings.registrationOpen}, Website: ${settings.siteShutdown ? 'SHUT DOWN' : 'ONLINE'}`,
+        newResult: `Limit: ${updated.teamLimit}, RegOpen: ${updated.registrationOpen}, Date: ${updated.tournamentDate}, Website: ${updated.siteShutdown ? 'SHUT DOWN' : 'ONLINE'}`,
       });
 
       return { success: true };

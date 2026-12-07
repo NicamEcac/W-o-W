@@ -120,13 +120,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ onNaviga
           <div className="font-impact text-5xl font-normal leading-none mt-1 text-white">
             {totalRegistrations}{' '}
             <span className="text-xs text-[#71717A] font-normal font-sans">
-              / {settings.teamLimit} max
+              registered
             </span>
           </div>
           <div className="text-[10px] text-[#A1A1AA] mt-1">
-            {settings.teamLimit - totalRegistrations > 0
-              ? `${settings.teamLimit - totalRegistrations} open slots available`
-              : 'Tournament capacity full'}
+            {settings.teamLimit - approvedTeams > 0
+              ? `${settings.teamLimit - approvedTeams} of ${settings.teamLimit} places left to approve`
+              : `All ${settings.teamLimit} places approved`}
           </div>
         </div>
 

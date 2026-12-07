@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trophy, ChevronRight, Sparkles, Flame, Shield } from 'lucide-react';
+import { Trophy, ChevronRight, Flame } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useTournamentData } from '@/lib/tournament/store';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
@@ -14,6 +14,7 @@ export const StandingsPreview: React.FC<StandingsPreviewProps> = ({
   className,
 }) => {
   const { overallStandings } = useTournamentData();
+  const topTeams = overallStandings.slice(0, 4);
 
   return (
     <div id="standings-preview" className={cn('w-full flex flex-col gap-4', className)}>
@@ -25,7 +26,7 @@ export const StandingsPreview: React.FC<StandingsPreviewProps> = ({
             <Trophy className="w-4 h-4 text-[#E63946]" />
             <div>
               <h4 className="text-sm sm:text-base font-bold font-display uppercase tracking-wide text-white">
-                ALL TEAMS STANDINGS
+                TOP 4 TEAMS
               </h4>
               <span className="text-[10px] text-[#A1A1AA] uppercase tracking-wider block">
                 Overall Tournament Leaderboard
@@ -33,27 +34,10 @@ export const StandingsPreview: React.FC<StandingsPreviewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-[2px] bg-[#C1121F]/20 text-[#E63946] border border-[#C1121F]/30 flex items-center gap-1.5">
-              <Sparkles className="w-3 h-3" />
-              <span>TOP 4 ADVANCE TO FINALS</span>
-            </span>
-          </div>
-        </div>
-
-        {/* Informational Sub-bar */}
-        <div className="px-4 py-2 bg-[#120708] border-b border-[#C1121F]/20 flex items-center justify-between gap-2 text-xs text-[#E63946]">
-          <span className="text-[11px] leading-tight text-[#E63946]/90 flex items-center gap-1.5 font-medium">
-            <Shield className="w-3.5 h-3.5 shrink-0" />
-            <span>Overall ranking across all groups. Ranked by points, match wins & kill tally.</span>
-          </span>
-          <span className="text-[10px] text-[#A1A1AA] hidden sm:inline font-mono">
-            {overallStandings.length} SQUADS REGISTERED
-          </span>
         </div>
 
         {/* Responsive Table with smooth scroll */}
-        <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
+        <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse min-w-[540px]">
             <thead className="sticky top-0 z-10">
               <tr className="border-b border-white/[0.08] bg-[#0E0E0E] text-[10px] font-bold text-[#A1A1AA] uppercase tracking-wider">
@@ -68,8 +52,8 @@ export const StandingsPreview: React.FC<StandingsPreviewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.04] text-xs">
-              {overallStandings.length > 0 ? (
-                overallStandings.map((item, idx) => {
+              {topTeams.length > 0 ? (
+                topTeams.map((item, idx) => {
                   const rankNum = item.rank || idx + 1;
                   const isTop4 = rankNum <= 4;
                   const isEliminated = Boolean(item.isEliminated);
@@ -127,7 +111,7 @@ export const StandingsPreview: React.FC<StandingsPreviewProps> = ({
                       {/* Group */}
                       <td className="py-3 px-3 text-center">
                         {item.group ? (
-                          <span className="px-2 py-0.5 rounded bg-white/[0.04] text-[10px] font-mono font-bold text-white border border-white/[0.08]">
+                          <span className="whitespace-nowrap px-2 py-0.5 rounded bg-white/[0.04] text-[10px] font-mono font-bold text-white border border-white/[0.08]">
                             Grp {item.group}
                           </span>
                         ) : (
@@ -160,7 +144,7 @@ export const StandingsPreview: React.FC<StandingsPreviewProps> = ({
 
                       {/* Points */}
                       <td className="py-3 px-3 text-center font-black text-white font-display text-xs">
-                        <span className="px-2 py-0.5 rounded bg-[#C1121F]/20 text-[#E63946] border border-[#E63946]/30">
+                        <span className="whitespace-nowrap px-2 py-0.5 rounded bg-[#C1121F]/20 text-[#E63946] border border-[#E63946]/30">
                           {item.points} PTS
                         </span>
                       </td>
@@ -187,7 +171,7 @@ export const StandingsPreview: React.FC<StandingsPreviewProps> = ({
             onClick={onViewAllStandings}
             rightIcon={<ChevronRight className="w-3.5 h-3.5" />}
           >
-            VIEW COMPLETE OVERALL STANDINGS
+            VIEW FULL STANDINGS
           </SecondaryButton>
         </div>
       )}

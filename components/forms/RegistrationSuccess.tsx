@@ -105,7 +105,7 @@ export const RegistrationSuccess: React.FC<RegistrationSuccessProps> = ({
           <div className="text-xs sm:text-sm text-[#A1A1AA] leading-relaxed">
             A confirmation email has been sent to{' '}
             <strong className="text-white font-mono">{formData.captainEmail}</strong>.
-            Please inspect your inbox (and spam folder) for committee communications.
+            If it is in your spam folder, open it and choose &ldquo;Not spam&rdquo; so you don&apos;t miss your match emails.
           </div>
         </div>
 

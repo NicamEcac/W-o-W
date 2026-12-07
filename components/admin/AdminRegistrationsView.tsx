@@ -210,8 +210,11 @@ export const AdminRegistrationsView: React.FC = () => {
       setApprovingTeam(null);
       setTimeout(() => setActionSuccessNotice(null), 6000);
     } else {
+      // Close the dialog and go to the top, where the notice is shown
+      setApprovingTeam(null);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       setActionSuccessNotice(`Failed to approve team: ${res.error || 'Permission issue'}`);
-      setTimeout(() => setActionSuccessNotice(null), 6000);
+      setTimeout(() => setActionSuccessNotice(null), 10000);
     }
   };
 
@@ -267,8 +270,9 @@ export const AdminRegistrationsView: React.FC = () => {
       );
       setTimeout(() => setActionSuccessNotice(null), 5000);
     } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       setActionSuccessNotice(`Failed to reinstate: ${res.error}`);
-      setTimeout(() => setActionSuccessNotice(null), 5000);
+      setTimeout(() => setActionSuccessNotice(null), 10000);
     }
   };
 

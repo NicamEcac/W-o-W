@@ -579,7 +579,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
               <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <span className="font-bold text-amber-300 uppercase tracking-wider block">
-                  Tournament Capacity Reached
+                  More teams than places
                 </span>
                 <p className="text-[#D4D4D8] leading-relaxed">
                   More than {capacity.limit} teams have registered ({capacity.registeredCount} teams submitted). Registration submissions are still being accepted, but only {capacity.limit} teams will be selected for participation in the tournament.

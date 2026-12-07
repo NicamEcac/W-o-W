@@ -74,7 +74,6 @@ function renderEmailLayout(opts) {
   const accent = opts.accent || EMAIL_RED;
   return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>' + escHtml(opts.title) + '</title></head>' +
     '<body style="margin:0;padding:0;background-color:#050505;">' +
-    '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#050505;">' + escHtml(opts.preheader || '') + '</div>' +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#050505;"><tr><td align="center" style="padding:24px 10px;">' +
     '<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background-color:#0B0B0B;border:1px solid #1C1C1F;">' +
     '<tr><td style="background-color:#7F0E18;background-image:linear-gradient(120deg,#E11D2E 0%,#9B0F1B 45%,#1A0306 100%);padding:18px 24px;">' +

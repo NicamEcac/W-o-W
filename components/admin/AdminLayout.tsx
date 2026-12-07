@@ -43,7 +43,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   onNavigateHome,
   children,
 }) => {
-  const { user, role, logout } = useAdminStore();
+  const { user, role, logout, settings } = useAdminStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sriLankaTime, setSriLankaTime] = useState('');
 
@@ -186,6 +186,12 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           </button>
         </div>
       </header>
+
+      {settings?.siteShutdown === true && (
+        <div className="px-4 sm:px-6 py-2 bg-[#E11D2E] font-tech text-xs font-bold tracking-wide text-white">
+          The website is shut down. Visitors only see the intro. Turn it back on in Settings.
+        </div>
+      )}
 
       <div className="flex-1 flex flex-col md:flex-row relative">
         {/* SIDEBAR (desktop) */}

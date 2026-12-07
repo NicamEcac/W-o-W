@@ -274,12 +274,17 @@ function writeState(state) {
 function toPublicKeys(keys) {
   const out = {};
   // Group draws stay secret until the Super Admin clicks "Inform Teams of Their Groups"
-  let groupsInformed = false;
+  let settings = {};
   try {
-    groupsInformed = !!JSON.parse(keys.wow_tournament_settings_v1 || '{}').groupsInformed;
+    settings = JSON.parse(keys.wow_tournament_settings_v1 || '{}') || {};
   } catch (e) {
-    groupsInformed = false;
+    settings = {};
   }
+  // Website shut down by an admin: visitors get the settings only, no teams or matches
+  if (settings.siteShutdown === true) {
+    return { wow_tournament_settings_v1: keys.wow_tournament_settings_v1 };
+  }
+  const groupsInformed = !!settings.groupsInformed;
   Object.keys(keys).forEach(function (k) {
     if (SYNC.PRIVATE_KEYS.indexOf(k) !== -1) return;
     if (k === SYNC.REGISTRATIONS_KEY) {

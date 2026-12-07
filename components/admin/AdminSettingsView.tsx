@@ -15,6 +15,7 @@ import {
   Flame,
   Layout,
   Globe,
+  Power,
 } from 'lucide-react';
 import { useAdminStore } from '@/lib/admin/adminStore';
 import { TournamentSettings, HomepageContent } from '@/types/admin';
@@ -71,6 +72,22 @@ export const AdminSettingsView: React.FC = () => {
       setFeedbackNotice('Tournament configuration updated successfully and broadcasted live.');
       setTimeout(() => setFeedbackNotice(null), 5000);
     }
+  };
+
+  // Website on/off: saved straight away, without the rest of the form
+  const siteShutdown = settings?.siteShutdown === true;
+  const handleToggleShutdown = () => {
+    const next = !siteShutdown;
+    if (next && !window.confirm('Shut down the website?\n\nVisitors will only see the intro, and nobody can register. You can still log in at /admin/dashboard.')) return;
+    const res = updateSettings({ siteShutdown: next });
+    setFeedbackNotice(
+      !res.success
+        ? `Not changed: ${res.error}`
+        : next
+        ? 'Website shut down. Visitors see only the intro within about 30 seconds.'
+        : 'Website is back online. Visitors see it again within about 30 seconds.'
+    );
+    setTimeout(() => setFeedbackNotice(null), 6000);
   };
 
   // Handle Save Homepage CMS
@@ -134,6 +151,37 @@ export const AdminSettingsView: React.FC = () => {
           <div className="leading-relaxed">{feedbackNotice}</div>
         </div>
       )}
+
+      {/* WEBSITE ON / OFF */}
+      <div
+        className={`p-6 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+          siteShutdown ? 'bg-[#1A0608] border-[#E11D2E]' : 'bg-[#0C0C0C] border-white/[0.08]'
+        }`}
+      >
+        <div className="flex items-start gap-3">
+          <Power className={`w-5 h-5 mt-0.5 shrink-0 ${siteShutdown ? 'text-[#E63946]' : 'text-emerald-400'}`} />
+          <div>
+            <h2 className="font-tech text-[13px] font-bold uppercase tracking-[0.18em] text-white">
+              {siteShutdown ? 'Website is shut down' : 'Website is online'}
+            </h2>
+            <p className="text-xs text-[#A1A1AA] mt-1 max-w-xl">
+              {siteShutdown
+                ? 'Visitors only see the intro on a loop. Every other page goes to the admin login. Admins who are logged in still see the full site.'
+                : 'Shut it down to hide every page from visitors. They will only see the intro playing on a loop.'}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          id="site-shutdown-button"
+          onClick={handleToggleShutdown}
+          className={`shrink-0 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white clip-slant pr-6 transition-colors cursor-pointer ${
+            siteShutdown ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-[#E11D2E] hover:bg-[#F0283A]'
+          }`}
+        >
+          {siteShutdown ? 'Bring website back' : 'Shut down website'}
+        </button>
+      </div>
 
       {/* SECTION 1: CORE TOURNAMENT SETTINGS (Requirement 19 & 20) */}
       <div className="rounded-2xl bg-[#0C0C0C] border border-white/[0.08] p-6 space-y-6">
@@ -214,10 +262,10 @@ export const AdminSettingsView: React.FC = () => {
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-bold uppercase tracking-wider text-[#D4D4D8]">
-                  Team Limit (Dynamic Capacity)
+                  Approved Team Limit
                 </label>
                 <span className="text-[10px] text-[#E63946] font-mono font-bold">
-                  Enforced at registration
+                  Enforced when approving
                 </span>
               </div>
               <input
@@ -230,7 +278,7 @@ export const AdminSettingsView: React.FC = () => {
                 required
               />
               <p className="text-[10px] text-[#71717A] mt-1">
-                Default: 16. The registration portal reads this value dynamically and halts new submissions once filled.
+                Any number of teams can register. You can approve up to this many. Registration closes once they are all approved.
               </p>
             </div>
 

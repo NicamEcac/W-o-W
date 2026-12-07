@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, CheckCircle2, CircleDot, Trophy, Flame } from 'lucide-react';
+import { CheckCircle2, Trophy } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { TOURNAMENT_TIMELINE, TournamentTimelineStage } from '@/lib/tournament';
 
@@ -20,6 +20,7 @@ export const TournamentFormatTimeline: React.FC<TournamentFormatTimelineProps> =
           const isLast = idx === stages.length - 1;
           const isGrandFinal = stage.title === 'GRAND FINAL';
           const isCurrent = stage.status === 'IN_PROGRESS';
+          const isDone = stage.status === 'COMPLETED';
 
           return (
             <div key={stage.id} className="relative flex flex-col">
@@ -67,6 +68,12 @@ export const TournamentFormatTimeline: React.FC<TournamentFormatTimelineProps> =
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#A1A1AA]">
                       {stage.phaseName}
                     </span>
+                    {isDone && (
+                      <span className="inline-flex items-center gap-1 text-[9px] font-bold text-white/60 uppercase">
+                        <CheckCircle2 className="w-3 h-3" />
+                        DONE
+                      </span>
+                    )}
                     {isCurrent && (
                       <span className="inline-flex items-center gap-1 text-[9px] font-bold text-[#E63946] uppercase">
                         <span className="w-1.5 h-1.5 rounded-full bg-[#E63946] animate-pulse" />
@@ -96,6 +103,7 @@ export const TournamentFormatTimeline: React.FC<TournamentFormatTimelineProps> =
         {stages.map((stage) => {
           const isGrandFinal = stage.title === 'GRAND FINAL';
           const isCurrent = stage.status === 'IN_PROGRESS';
+          const isDone = stage.status === 'COMPLETED';
 
           return (
             <div key={stage.id} className="relative group">
@@ -131,6 +139,12 @@ export const TournamentFormatTimeline: React.FC<TournamentFormatTimelineProps> =
                       {stage.phaseName}
                     </span>
                   </div>
+                  {isDone && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-white/60 uppercase">
+                      <CheckCircle2 className="w-3 h-3" />
+                      DONE
+                    </span>
+                  )}
                   {isCurrent && (
                     <span className="text-[10px] font-bold text-[#E63946] uppercase flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-[#E63946] animate-pulse" />

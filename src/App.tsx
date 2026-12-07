@@ -20,6 +20,7 @@ import { AdminRoot } from '@/components/admin';
 import { NavigationItemKey } from '@/types';
 import { runStorageCleanup } from '@/lib/storage/quotaManager';
 import { resetToInitialMatches } from '@/lib/tournament/store';
+import { useAdminStore } from '@/lib/admin/adminStore';
 
 /**
  * The admin portal has no links on the site. It opens only at /admin/dashboard;
@@ -62,6 +63,10 @@ export default function App() {
     return 'HOME';
   });
   const [showSplash, setShowSplash] = useState(false);
+
+  // Website shut down in the admin settings. Logged-in admins still see the site.
+  const { settings, isAuthenticated } = useAdminStore();
+  const isShutDown = settings?.siteShutdown === true && !isAuthenticated;
 
   // Proactively reclaim browser storage quota on startup and reset matches on first load
   useEffect(() => {
@@ -114,6 +119,15 @@ export default function App() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  // While shut down, the homepage plays the intro and every other page goes to the admin login
+  useEffect(() => {
+    if (isShutDown && currentTab !== 'HOME' && currentTab !== 'ADMIN') {
+      window.history.replaceState(null, '', '/admin/dashboard');
+      setSelectedTeamId(null);
+      setCurrentTab('ADMIN');
+    }
+  }, [isShutDown, currentTab]);
 
   const handleNavigate = (tab: NavigationItemKey) => {
     setCurrentTab(tab);
@@ -207,6 +221,8 @@ export default function App() {
       </div>
     );
   }
+
+  if (isShutDown) return <SplashScreen loop />;
 
   return (
     <div className="min-h-screen bg-[#050505] text-[#FFFFFF] flex flex-col selection:bg-[#C1121F] selection:text-white relative">

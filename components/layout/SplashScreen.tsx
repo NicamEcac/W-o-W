@@ -4,20 +4,28 @@ import { motion, AnimatePresence } from 'framer-motion';
 export interface SplashScreenProps {
   onComplete?: () => void;
   forceShow?: boolean;
+  /** Website shut down: the intro plays again and again and never closes */
+  loop?: boolean;
 }
 
 export const SplashScreen: React.FC<SplashScreenProps> = ({
   onComplete,
   forceShow = false,
+  loop = false,
 }) => {
+  const [round, setRound] = useState(0);
   const [isVisible, setIsVisible] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    if (forceShow) return true;
+    if (forceShow || loop) return true;
     const hasSeen = sessionStorage.getItem('wow_splash_completed');
     return !hasSeen;
   });
 
   useEffect(() => {
+    if (loop) {
+      const replay = setInterval(() => setRound((r) => r + 1), 3000);
+      return () => clearInterval(replay);
+    }
     if (!isVisible) {
       if (onComplete) onComplete();
       return;
@@ -35,7 +43,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
     }, 1500);
 
     return () => clearTimeout(timer);
-  }, [isVisible, onComplete]);
+  }, [isVisible, onComplete, loop]);
 
   return (
     <AnimatePresence>
@@ -52,12 +60,21 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
 
           {/* Center Brand Group */}
           <motion.div
+            key={round}
             initial={{ opacity: 0, scale: 0.92 }}
-            animate={{
-              opacity: 1,
-              scale: [0.92, 1, 1.02],
-              transition: { duration: 1.2, ease: [0.16, 1, 0.3, 1] },
-            }}
+            animate={
+              loop
+                ? {
+                    opacity: [0, 1, 1, 0],
+                    scale: [0.92, 1, 1.02, 1.04],
+                    transition: { duration: 2.9, times: [0, 0.25, 0.85, 1], ease: 'easeInOut' },
+                  }
+                : {
+                    opacity: 1,
+                    scale: [0.92, 1, 1.02],
+                    transition: { duration: 1.2, ease: [0.16, 1, 0.3, 1] },
+                  }
+            }
             className="relative z-10 flex flex-col items-center text-center px-4"
           >
             {/* W emblem */}
