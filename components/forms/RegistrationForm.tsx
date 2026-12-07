@@ -31,10 +31,28 @@ import {
 import {
   processAndCompressImage,
   submitTeamRegistration,
+  filledRoster,
   getTournamentCapacity,
 } from '@/lib/api/registration';
 import { LaneIcon } from '@/components/common/LaneIcon';
 import { RegistrationSuccess } from './RegistrationSuccess';
+import { TELEGRAM_URL } from '@/lib/tournament';
+
+/** Quiet note under the photo uploads: photos are public, and how to get one hidden. */
+const PhotoPrivacyNote: React.FC = () => (
+  <p className="text-[11px] leading-relaxed text-[#8A8A93]">
+    Player photos are shown publicly on your team's page. Don't want yours shown? Upload it as normal, then{' '}
+    <a
+      href={TELEGRAM_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="underline underline-offset-2 hover:text-white transition-colors"
+    >
+      message the organizers
+    </a>{' '}
+    and we'll hide it.
+  </p>
+);
 
 export interface RegistrationFormProps {
   onCancel?: () => void;
@@ -712,7 +730,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                 CAPTAIN INFORMATION
               </h3>
               <p className="text-xs sm:text-sm text-[#A1A1AA] mt-1">
-                The captain acts as the sole representative for Discord check-ins, coin tosses, and official referee communications. The captain is automatically designated as Player 1.
+                The captain represents the team in all communication with the organizers. The captain is automatically designated as Player 1.
               </p>
             </div>
 
@@ -826,7 +844,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                 FIVE MAIN PLAYERS (STARTING LINEUP)
               </h3>
               <p className="text-xs sm:text-sm text-[#A1A1AA] mt-1">
-                Player 1 is the Captain. All 5 starting players are mandatory. Each player must submit Real Name, In-Game Name (IGN), and official Mobile Legends ID. Player photos are optional.
+                Player 1 is the Captain. All 5 starting players are mandatory. Each player must submit Real Name, In-Game Name (IGN), and official Mobile Legends ID.{requirePlayerPhotos ? ' A photo is required for each player.' : ' Player photos are optional.'}
               </p>
             </div>
 
@@ -1005,6 +1023,8 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                 );
               })}
             </div>
+
+            <PhotoPrivacyNote />
           </div>
         )}
 
@@ -1175,6 +1195,8 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                 );
               })}
             </div>
+
+            <PhotoPrivacyNote />
           </div>
         )}
 
@@ -1226,7 +1248,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
               {/* Roster Table */}
               <div>
                 <span className="text-[11px] font-bold uppercase tracking-wider text-white block mb-2">
-                  Complete 7-Player Roster
+                  Complete Roster
                 </span>
 
                 <div className="overflow-x-auto">
@@ -1240,7 +1262,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/[0.04]">
-                      {formData.players.map((p, idx) => (
+                      {filledRoster(formData.players).map((p, idx) => (
                         <tr key={idx} className="hover:bg-white/[0.02]">
                           <td className="py-2 px-3">
                             <div className="flex items-center gap-2">

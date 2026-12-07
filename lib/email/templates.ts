@@ -193,7 +193,7 @@ function parseScore(finalScore: string): [string, string] | null {
 }
 
 const CHECK_IN_HTML =
-  'All 5 starters check in to the official tournament lobby <strong style="color:#FFFFFF;">15 minutes before</strong> match time. IGNs and MLBB IDs must match your registration.';
+  'Be ready in the match lobby at the <strong style="color:#FFFFFF;">scheduled time</strong>. A team that cannot field its lineup within 10 minutes may lose by walkover. Play on your registered accounts.';
 
 /* ------------------------------------------------------------------ */
 /* Templates                                                           */
@@ -359,7 +359,7 @@ export function generateMatchScheduledEmail(params: {
     body,
     accent: isFinal ? GOLD : RED,
   });
-  const text = `WHISPERS OF WAR — MATCH SCHEDULED\n\n${teamA} vs ${teamB}\nStage: ${stageName || ''} ${groupOrBracket || ''}\nFormat: ${format}\nDate: ${date}\nTime: ${time} (Sri Lanka time)\n\nCheck in 15 minutes before match time.`;
+  const text = `WHISPERS OF WAR — MATCH SCHEDULED\n\n${teamA} vs ${teamB}\nStage: ${stageName || ''} ${groupOrBracket || ''}\nFormat: ${format}\nDate: ${date}\nTime: ${time} (Sri Lanka time)\n\nBe ready at the scheduled time. The maximum waiting period is 10 minutes.`;
   return finish(captainEmail, subject, html, text);
 }
 
@@ -499,7 +499,7 @@ export function generateAdminAlertEmail(params: {
       ? ([line.slice(0, i).trim(), esc(line.slice(i + 1).trim())] as [string, string])
       : (['Note', esc(line)] as [string, string]);
   });
-  const body = [infoTable(rows), button(actionLabel, actionUrl || siteUrl('/admin'))].join('');
+  const body = [infoTable(rows), button(actionLabel, actionUrl || siteUrl('/admin/dashboard'))].join('');
   const html = renderEmailLayout({ preheader: subject, kicker: 'Admin alert', title, body });
   const text = `WHISPERS OF WAR — ${title}\n\n${lines.join('\n')}${actionUrl ? `\n\n${actionUrl}` : ''}`;
   return finish(OFFICIAL_SENDER_EMAIL, subject, html, text);

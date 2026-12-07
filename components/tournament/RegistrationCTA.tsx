@@ -56,7 +56,7 @@ export const RegistrationCTA: React.FC<RegistrationCTAProps> = ({
         </h2>
 
         <p className="mt-6 font-tech text-sm sm:text-[15px] text-[#B4B4BC] leading-relaxed tracking-wide">
-          Assemble your 5 starting warriors and 2 substitutes. Submit your squad, verify your MLBB IDs and
+          Assemble your 5 starting warriors and up to 2 substitutes. Submit your squad, verify your MLBB IDs and
           fight for the championship crown.
         </p>
 

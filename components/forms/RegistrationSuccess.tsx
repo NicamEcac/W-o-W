@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { filledRoster } from '@/lib/api/registration';
 import {
   CheckCircle2,
   Copy,
@@ -115,7 +116,7 @@ export const RegistrationSuccess: React.FC<RegistrationSuccessProps> = ({
               SQUAD VERIFICATION DETAILS
             </span>
             <span className="text-[11px] text-[#A1A1AA]">
-              7 Players Registered (5 Main + 2 Subs)
+              {filledRoster(formData.players).length} Players Registered (5 Main + {filledRoster(formData.players).length - 5} Subs)
             </span>
           </div>
 

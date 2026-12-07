@@ -293,6 +293,14 @@ function toPublicKeys(keys) {
                 if (SYNC.PRIVATE_TEAM_FIELDS.indexOf(f) === -1) copy[f] = t[f];
               });
               if (!groupsInformed) delete copy.group;
+              // Cards hidden by an admin: don't send the photo links to visitors either
+              if (t && t.hidePlayerCards && Array.isArray(t.players)) {
+                copy.players = t.players.map(function (p) {
+                  const player = Object.assign({}, p);
+                  delete player.photoUrl;
+                  return player;
+                });
+              }
               return copy;
             })
           );

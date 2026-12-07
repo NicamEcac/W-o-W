@@ -12,6 +12,9 @@ export interface TournamentFormatConfig {
   substitutesPerTeam: number;
 }
 
+/** Official Telegram group: questions, rules, photo removal requests */
+export const TELEGRAM_URL = 'https://t.me/infinitylkesports';
+
 export const TOURNAMENT_CONFIG = {
   id: 'whispers-of-war-2026',
   title: 'WHISPERS OF WAR',
@@ -22,19 +25,11 @@ export const TOURNAMENT_CONFIG = {
   formatConfig: {
     teamsCount: 16,
     groupsCount: 4,
-    groupFormat: 'Best of 3',
+    groupFormat: 'Best of 1',
     playoffFormat: 'Double Elimination Final Four',
     mainPlayersPerTeam: 5,
     substitutesPerTeam: 2,
   } as TournamentFormatConfig,
-  rulesSummary: [
-    'Fair Play & Anti-Cheat: Strictly zero-tolerance for third-party plug-ins, emulators, or script modifications.',
-    'Official Accounts: All player In-Game Names (IGN) and Server IDs must strictly match registration verification.',
-    'Punctuality & Lobby Protocol: Teams must check into designated Discord voice lobby 15 minutes before scheduled match time.',
-    'Draft & Ban System: Official MLBB competitive draft mode enforced with current meta ban limits.',
-    'Disconnections & Pauses: Technical pauses permitted up to 5 minutes per game in case of verified network outage.',
-    'Dispute Resolution: Infinity LK Esports Head Referee decisions are final and binding.',
-  ],
   dates: {
     registrationStart: '2026-09-01T00:00:00+05:30',
     registrationEnd: '2026-10-15T23:59:59+05:30',
@@ -65,14 +60,14 @@ export const TOURNAMENT_TIMELINE: TournamentTimelineStage[] = [
     phaseName: 'Squad Verification',
     description: 'Open registration for competitive MLBB rosters across Sri Lanka & South Asia.',
     status: 'IN_PROGRESS',
-    details: '16 Verified Teams • 5 Starters + 2 Substitutes Required',
+    details: '16 Verified Teams • 5 Starters + up to 2 Substitutes',
   },
   {
     id: 'stage-2',
     stepNumber: '02',
     title: 'GROUP STAGE',
     phaseName: 'GSL Round-Robin',
-    description: '16 teams split across 4 groups battling in Best-of-3 clashes.',
+    description: '16 teams split across 4 groups battling in Best-of-1 matches.',
     status: 'UPCOMING',
     details: '4 Groups (A, B, C, D) • Top 2 from each group advance',
   },

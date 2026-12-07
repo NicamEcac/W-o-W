@@ -35,7 +35,7 @@ export const RegisterView: React.FC<RegisterViewProps> = ({ onNavigate }) => {
         <SectionTitle
           badge="OFFICIAL REGISTRATION PORTAL"
           title="ENLIST YOUR SQUAD"
-          subtitle="Submit your 7-player Mobile Legends lineup for Whispers of War. Managed by Infinity LK Esports."
+          subtitle="Submit your Mobile Legends lineup (5 players, up to 2 substitutes) for Whispers of War. Managed by Infinity LK Esports."
         />
 
         {/* Backend Connectivity Status Indicator */}

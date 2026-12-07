@@ -96,7 +96,7 @@ function renderEmailLayout(opts) {
     '</td></tr></table></td></tr></table></body></html>';
 }
 
-const EMAIL_CHECK_IN = 'All 5 starters check in to the official tournament lobby <strong style="color:#FFFFFF;">15 minutes before</strong> match time. IGNs and MLBB IDs must match your registration.';
+const EMAIL_CHECK_IN = 'Be ready in the match lobby at the <strong style="color:#FFFFFF;">scheduled time</strong>. A team that cannot field its lineup within 10 minutes may lose by walkover. Play on your registered accounts.';
 
 /* ---------------- Captain emails ---------------- */
 
@@ -215,7 +215,7 @@ function sendAdminNotificationEmail(info) {
         ['Submitted', escHtml(info.submittedAt)],
         ['Status', 'UNDER REVIEW', EMAIL_GOLD],
       ]) +
-      emailButton('Review in the admin portal', emailSiteUrl('/admin/registrations') || ('https://docs.google.com/spreadsheets/d/' + CONFIG.SPREADSHEET_ID + '/edit')),
+      emailButton('Review in the admin portal', emailSiteUrl('/admin/dashboard') || ('https://docs.google.com/spreadsheets/d/' + CONFIG.SPREADSHEET_ID + '/edit')),
   });
   sendEmailSafe(CONFIG.ADMIN_EMAIL, subject, '', {
     htmlBody: html,
@@ -235,7 +235,7 @@ function sendAdminAlertEmail(params) {
     preheader: subject,
     kicker: 'Admin alert',
     title: params.title || 'Admin alert',
-    body: emailInfoTable(rows) + emailButton('Open the admin portal', emailSiteUrl('/admin')),
+    body: emailInfoTable(rows) + emailButton('Open the admin portal', emailSiteUrl('/admin/dashboard')),
   });
   sendEmailSafe(CONFIG.ADMIN_EMAIL, subject, lines.join('\n'), { htmlBody: html });
 }

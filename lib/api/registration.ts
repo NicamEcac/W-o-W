@@ -3,7 +3,7 @@
  * Communicates with Google Apps Script Web App without exposing credentials.
  */
 
-import { RegistrationFormData, RegistrationResult, TournamentCapacity } from '@/types';
+import { RegistrationFormData, RegistrationPlayerInput, RegistrationResult, TournamentCapacity } from '@/types';
 import { TOURNAMENT_CONFIG } from '@/lib/tournament';
 import {
   generateRegistrationReceivedEmail,
@@ -135,6 +135,11 @@ export async function getTournamentCapacity(): Promise<TournamentCapacity> {
   };
 }
 
+/** The 5 main players plus only the substitutes that were actually filled in. */
+export function filledRoster(players: RegistrationPlayerInput[]): RegistrationPlayerInput[] {
+  return players.filter((p, i) => i < 5 || Boolean(p.realName?.trim() || p.ign?.trim() || p.mlbbId?.trim()));
+}
+
 /**
  * Submit Team Registration with robust stability & automatic email notifications
  */
@@ -250,7 +255,7 @@ export async function submitTeamRegistration(
         captainEmail: formData.captainEmail.trim(),
         captainPhone: formData.captainPhone.trim(),
         captainAltPhone: formData.captainAltPhone.trim(),
-        players: formData.players.map((p, idx) => ({
+        players: filledRoster(formData.players).map((p, idx) => ({
           role: idx === 0 ? 'CAPTAIN' : idx < 5 ? 'MEMBER' : 'SUBSTITUTE',
           lane: p.lane || (idx < 5 ? 'Mid Lane' : 'Substitute'),
           realName: p.realName.trim(),
@@ -312,7 +317,7 @@ export async function submitTeamRegistration(
                 hour: '2-digit',
                 minute: '2-digit',
               }),
-              players: formData.players.map((p, idx) => ({
+              players: filledRoster(formData.players).map((p, idx) => ({
                 role: idx === 0 ? 'CAPTAIN' : idx < 5 ? 'MEMBER' : 'SUBSTITUTE',
                 lane: p.lane || (idx === 0 ? 'Gold Lane' : idx === 1 ? 'EXP Lane' : idx === 2 ? 'Mid Lane' : idx === 3 ? 'Roamer' : idx === 4 ? 'Jungler' : 'Substitute'),
                 realName: p.realName.trim(),
@@ -459,7 +464,7 @@ export async function submitTeamRegistration(
   }
 
   // Check duplicate MLBB ID across previously registered teams (excluding rejected and disqualified teams)
-  const incomingIds = new Set(formData.players.map((p) => p.mlbbId.trim().toLowerCase()));
+  const incomingIds = new Set(filledRoster(formData.players).map((p) => p.mlbbId.trim().toLowerCase()));
   for (const existingTeam of registeredList) {
     if (existingTeam.status === 'REJECTED' || existingTeam.status === 'DISQUALIFIED') continue;
     if (existingTeam.players && Array.isArray(existingTeam.players)) {
@@ -506,7 +511,7 @@ export async function submitTeamRegistration(
       hour: '2-digit',
       minute: '2-digit',
     }),
-    players: formData.players.map((p, idx) => ({
+    players: filledRoster(formData.players).map((p, idx) => ({
       role: idx === 0 ? 'CAPTAIN' : idx < 5 ? 'MEMBER' : 'SUBSTITUTE',
       lane: p.lane || (idx === 0 ? 'Gold Lane' : idx === 1 ? 'EXP Lane' : idx === 2 ? 'Mid Lane' : idx === 3 ? 'Roamer' : idx === 4 ? 'Jungler' : 'Substitute'),
       realName: p.realName.trim(),

@@ -40,7 +40,7 @@ export const RegisterTeaserView: React.FC = () => {
                     'Confirm your team name, tag (3-5 characters), and squad logo.',
                     'Collect all 5 starting player MLBB In-Game Names (IGN), numeric IDs, and 4-digit Zone IDs.',
                     'Optional: designate 1 substitute player with verified account credentials.',
-                    'Ensure team captain is active on Discord for tournament announcements and check-in.',
+                    'Ensure team captain is active on Telegram for tournament announcements and check-in.',
                   ].map((item, idx) => (
                     <div key={idx} className="flex items-start gap-2.5 text-sm text-[#A1A1AA]">
                       <CheckCircle2 className="w-4 h-4 text-[#E63946] shrink-0 mt-0.5" />

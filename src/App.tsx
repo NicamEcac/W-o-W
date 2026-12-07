@@ -21,6 +21,22 @@ import { NavigationItemKey } from '@/types';
 import { runStorageCleanup } from '@/lib/storage/quotaManager';
 import { resetToInitialMatches } from '@/lib/tournament/store';
 
+/**
+ * The admin portal has no links on the site. It opens only at /admin/dashboard;
+ * its other pages (/admin/registrations, ...) open only for someone already logged in.
+ */
+function opensAdmin(pathname: string): boolean {
+  const path = pathname.toLowerCase().replace(/\/+$/, '');
+  if (path === '/admin/dashboard') return true;
+  if (!path.startsWith('/admin/')) return false;
+  try {
+    const session = JSON.parse(localStorage.getItem('wow_admin_session_v1') || 'null');
+    return Boolean(session?.token) && Number(session.expiresAt) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(() => {
     if (typeof window !== 'undefined') {
@@ -35,7 +51,7 @@ export default function App() {
   const [currentTab, setCurrentTab] = useState<NavigationItemKey>(() => {
     if (typeof window !== 'undefined') {
       const path = window.location.pathname.toLowerCase();
-      if (path.startsWith('/admin')) return 'ADMIN';
+      if (opensAdmin(path)) return 'ADMIN';
       if (path === '/register') return 'REGISTER';
       if (path === '/matches') return 'MATCHES';
       if (path === '/brackets') return 'BRACKETS';
@@ -49,6 +65,10 @@ export default function App() {
 
   // Proactively reclaim browser storage quota on startup and reset matches on first load
   useEffect(() => {
+    // Any other /admin address shows the homepage, under the homepage's address
+    if (window.location.pathname.toLowerCase().startsWith('/admin') && !opensAdmin(window.location.pathname)) {
+      window.history.replaceState(null, '', '/');
+    }
     runStorageCleanup();
     // One-time reset to ensure clean slate with zero published matches as requested
     const RESET_VERSION = 'wow_matches_reset_v7';
@@ -61,7 +81,7 @@ export default function App() {
   useEffect(() => {
     const handlePopState = () => {
       const path = window.location.pathname.toLowerCase();
-      if (path.startsWith('/admin')) {
+      if (opensAdmin(path)) {
         setCurrentTab('ADMIN');
         setSelectedTeamId(null);
       } else if (path === '/register') {

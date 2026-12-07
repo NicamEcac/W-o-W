@@ -113,7 +113,7 @@ function doPost(e) {
       return jsonResponse({
         success: true,
         status: 'active',
-        version: '2.3.0',
+        version: '2.4.0',
         tournament: CONFIG.TOURNAMENT_NAME,
         organizer: CONFIG.ORGANIZER_NAME,
         supportedActions: [
@@ -497,12 +497,17 @@ function handleTeamRegistration(data) {
     return { success: false, errorCode: 'MISSING_ALT_PHONE', message: 'Captain Alternate Phone is required.' };
   }
 
-  // Check players array: exactly 5 main + 2 substitutes = 7 players
-  if (!data.players || !Array.isArray(data.players) || data.players.length !== 7) {
+  // 5 main players are required; substitutes are optional (up to 2), so empty ones are dropped
+  if (Array.isArray(data.players)) {
+    data.players = data.players.filter(function (p, i) {
+      return i < 5 || (p && [p.realName, p.ign, p.mlbbId].some(function (v) { return String(v || '').trim(); }));
+    });
+  }
+  if (!Array.isArray(data.players) || data.players.length < 5 || data.players.length > 7) {
     return {
       success: false,
       errorCode: 'INVALID_ROSTER_SIZE',
-      message: 'Roster must contain exactly 7 players (5 main starters + 2 substitutes).',
+      message: 'Roster must contain 5 main players and up to 2 substitutes.',
     };
   }
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUpRight, ShieldCheck, Trophy, Swords } from 'lucide-react';
+import { ShieldCheck, Trophy, Swords } from 'lucide-react';
 import { NavigationItemKey } from '@/types';
 
 export interface FooterProps {
@@ -78,13 +78,6 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                   {item.label}
                 </button>
               ))}
-              <button
-                type="button"
-                onClick={() => handleNav('ADMIN')}
-                className="inline-flex items-center gap-1.5 text-left font-tech text-sm font-bold uppercase tracking-[0.16em] text-[#E63946] hover:text-white transition-colors"
-              >
-                Admin portal <ArrowUpRight className="w-3.5 h-3.5" />
-              </button>
             </nav>
           </div>
 

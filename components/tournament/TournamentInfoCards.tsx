@@ -29,9 +29,9 @@ export const TournamentInfoCards: React.FC<TournamentInfoCardsProps> = ({
     },
     {
       id: 'info-series',
-      label: 'SERIES FORMAT',
+      label: 'GROUP MATCHES',
       value: config.groupFormat,
-      subtext: 'Competitive draft mode',
+      subtext: 'BO3 from the knockouts, BO5 final',
       icon: Swords,
     },
     {
@@ -51,7 +51,7 @@ export const TournamentInfoCards: React.FC<TournamentInfoCardsProps> = ({
     {
       id: 'info-substitutes',
       label: 'RESERVES',
-      value: `${config.substitutesPerTeam} Substitutes`,
+      value: `Up to ${config.substitutesPerTeam} Substitutes`,
       subtext: 'Official backup players',
       icon: UserPlus,
     },
