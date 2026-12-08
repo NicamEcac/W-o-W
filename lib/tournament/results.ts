@@ -46,6 +46,15 @@ export function getKnockoutWinnerIds(matches: TournamentMatch[]): string[] {
   return Array.from(new Set(ids.filter(Boolean)));
 }
 
+/** The 4 Contenders for Finals. Empty until all 4 knockout matches have a result. */
+export function getContenderIds(matches: TournamentMatch[]): string[] {
+  const knockouts = matches.filter((m) => m.stage === 'KNOCKOUT_STAGE' && !m.isTiebreaker);
+  const isFinished = (m: TournamentMatch) => m.status === 'COMPLETED' || m.status === 'WALKOVER';
+  if (knockouts.length < 4 || !knockouts.every(isFinished)) return [];
+  const ids = getKnockoutWinnerIds(knockouts);
+  return ids.length === 4 ? ids : [];
+}
+
 export interface SaveResultResponse {
   success: boolean;
   error?: string;

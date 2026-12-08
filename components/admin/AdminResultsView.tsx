@@ -35,7 +35,7 @@ import { TournamentMatch, GameScore } from '@/types';
 import { RegisteredTeamRecord } from '@/types/admin';
 import { BracketMatch } from '@/types/bracket';
 import { MatchDetailsModal } from '@/components/tournament/MatchDetailsModal';
-import { describeSave, getKnockoutWinnerIds } from '@/lib/tournament/results';
+import { describeSave, getContenderIds } from '@/lib/tournament/results';
 import { isFinished } from '@/lib/tournament/progress';
 import { showToast } from '@/lib/toast';
 import { publishWithNotice } from '@/lib/admin/publishNotice';
@@ -127,8 +127,8 @@ export const AdminResultsView: React.FC = () => {
       displayDate: bMatch.date || 'OCT 01',
       time: bMatch.time || '18:00',
       venue: (bMatch as any).venue && (bMatch as any).venue.trim() ? (bMatch as any).venue.trim() : 'Online / TBA',
-      totalKillsA: 0,
-      totalKillsB: 0,
+      totalKillsA: bMatch.totalKillsA || 0,
+      totalKillsB: bMatch.totalKillsB || 0,
       games: [],
       isPublished: bMatch.isPublished ?? false,
       isWalkover: bMatch.isWalkover,
@@ -396,8 +396,8 @@ export const AdminResultsView: React.FC = () => {
     );
   }, [matches]);
 
-  // Contenders for Finals: the knockout winners
-  const contendersForFinals = useMemo(() => getKnockoutWinnerIds(knockoutMatches), [knockoutMatches]);
+  // Contenders for Finals: empty until every knockout match has a result
+  const contendersForFinals = useMemo(() => getContenderIds(knockoutMatches), [knockoutMatches]);
 
   // PANEL 4: Double Elimination matches
   const doubleElimMatches = useMemo(() => {
@@ -1357,7 +1357,9 @@ export const AdminResultsView: React.FC = () => {
                   CONTENDERS FOR FINALS (LAST 4 SQUADS)
                 </span>
                 <span className="text-[11px] text-[#A1A1AA]">
-                  Knockout winners automatically advance to Double Elimination with the official public badge.
+                  {contendersForFinals.length === 4
+                    ? 'All knockouts are finished. Assign the matchups in Double Elimination.'
+                    : 'Stays empty until all 4 knockout matches have a result.'}
                 </span>
               </div>
             </div>

@@ -36,6 +36,7 @@ const SYNC = {
     'wow_double_elim_matches_v2',
     'wow_double_elim_seeds_v2',
     'wow_manual_top_seed_id',
+    'wow_popups_v1',
     'wow_audit_logs_v1',
   ],
   // Visible to logged-in admins only.
@@ -287,6 +288,15 @@ function toPublicKeys(keys) {
   const groupsInformed = !!settings.groupsInformed;
   Object.keys(keys).forEach(function (k) {
     if (SYNC.PRIVATE_KEYS.indexOf(k) !== -1) return;
+    // Visitors only get the pop-ups that are switched on
+    if (k === 'wow_popups_v1') {
+      try {
+        out[k] = JSON.stringify(JSON.parse(keys[k]).filter(function (p) { return p && p.enabled === true; }));
+      } catch (e) {
+        // Unreadable pop-ups are not sent
+      }
+      return;
+    }
     if (k === SYNC.REGISTRATIONS_KEY) {
       try {
         const teams = JSON.parse(keys[k]);
@@ -370,7 +380,7 @@ function handleSaveState(payload) {
   // Match admins may only change match/standings/bracket data
   if (user.role !== 'SUPER_ADMIN') {
     const blocked = changedKeys.filter(function (k) {
-      return ['wow_registered_teams', 'wow_tournament_settings_v1', 'wow_homepage_content_v1'].indexOf(k) !== -1;
+      return ['wow_registered_teams', 'wow_tournament_settings_v1', 'wow_homepage_content_v1', 'wow_popups_v1'].indexOf(k) !== -1;
     });
     if (blocked.length) {
       return { success: false, errorCode: 'FORBIDDEN', message: 'Your role cannot change: ' + blocked.join(', ') };
@@ -409,6 +419,31 @@ function handleSaveState(payload) {
   writeState(state);
 
   return { success: true, version: newVersion, keyVersions: state.keyVersions };
+}
+
+/**
+ * uploadPopupImage: { token, imageBase64, fileName, mimeType }
+ * Saves a pop-up image in the Drive folder "Popup Images" and returns a link the website can show.
+ */
+function handleUploadPopupImage(payload) {
+  const user = getSessionUser(payload.token);
+  if (!user) {
+    return { success: false, errorCode: 'NOT_AUTHENTICATED', message: 'Your admin session has expired. Please log in again.' };
+  }
+  if (user.role !== 'SUPER_ADMIN') {
+    return { success: false, errorCode: 'FORBIDDEN', message: 'Only a Super Admin can upload pop-up images.' };
+  }
+  const mimeType = String(payload.mimeType || '');
+  const image = String(payload.imageBase64 || '');
+  if (['image/png', 'image/jpeg', 'image/webp'].indexOf(mimeType) === -1 || !image) {
+    return { success: false, errorCode: 'INVALID_IMAGE', message: 'Choose a PNG, JPG or WebP image.' };
+  }
+  if (image.length > 8 * 1024 * 1024) {
+    return { success: false, errorCode: 'IMAGE_TOO_LARGE', message: 'This image is too large.' };
+  }
+  const fileName = String(payload.fileName || 'popup').replace(/[^\w.\- ]+/g, '_').slice(0, 80);
+  const url = saveBase64File(getOrCreateSubFolder(CONFIG.FOLDERS.POPUPS), image, Date.now() + '_' + fileName, mimeType);
+  return { success: true, url: driveImageUrl(url).replace('sz=w512', 'sz=w1920') };
 }
 
 /* ============================================================

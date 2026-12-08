@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Navbar, Footer, SplashScreen } from '@/components/layout';
 import {
@@ -17,6 +17,7 @@ import {
   TeamDetailsView,
 } from '@/components/views';
 import { AdminRoot } from '@/components/admin';
+import { PopupHost } from '@/components/popups/PopupHost';
 import { NavigationItemKey } from '@/types';
 import { runStorageCleanup } from '@/lib/storage/quotaManager';
 import { resetToInitialMatches } from '@/lib/tournament/store';
@@ -63,6 +64,8 @@ export default function App() {
     return 'HOME';
   });
   const [showSplash, setShowSplash] = useState(false);
+  const [introDone, setIntroDone] = useState(false);
+  const handleIntroDone = useCallback(() => setIntroDone(true), []);
 
   // Website shut down in the admin settings. Logged-in admins still see the site.
   const { settings, isAuthenticated } = useAdminStore();
@@ -227,7 +230,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#050505] text-[#FFFFFF] flex flex-col selection:bg-[#C1121F] selection:text-white relative">
       {/* 1. Initial Splash / Loading Screen */}
-      <SplashScreen />
+      <SplashScreen onComplete={handleIntroDone} />
 
       {/* Force-replayed Splash when triggered by user */}
       {showSplash && (
@@ -273,6 +276,9 @@ export default function App() {
 
       {/* 4. Global Footer */}
       <Footer onNavigate={handleNavigate} />
+
+      {/* 5. Pop-ups chosen for this page in the admin panel */}
+      {introDone && !showSplash && <PopupHost page={currentTab} />}
     </div>
   );
 }

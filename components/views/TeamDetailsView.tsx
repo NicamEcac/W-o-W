@@ -2,6 +2,8 @@ import React, { useMemo } from 'react';
 import { PageContainer } from '@/components/ui';
 import { getPublicTeamById, PublicTeam } from '@/lib/tournament/teamsData';
 import { useTournamentData } from '@/lib/tournament/store';
+import { BracketMatch } from '@/types/bracket';
+import { bracketToMatch } from '@/lib/tournament/progress';
 import { LaneIcon } from '@/components/common/LaneIcon';
 import { PlayerCardCarousel } from '@/components/tournament/PlayerCardCarousel';
 import {
@@ -33,7 +35,15 @@ export const TeamDetailsView: React.FC<TeamDetailsViewProps> = ({
   onBack,
 }) => {
   const team = getPublicTeamById(teamId);
-  const { overallStandings, matches } = useTournamentData();
+  const { overallStandings, matches: groupAndKnockoutMatches, bracketMatches } = useTournamentData();
+  // Every stage, including published finals matches
+  const matches = useMemo(
+    () => [
+      ...groupAndKnockoutMatches,
+      ...(Object.values(bracketMatches) as BracketMatch[]).filter((m) => m.isPublished === true).map(bracketToMatch),
+    ],
+    [groupAndKnockoutMatches, bracketMatches]
+  );
 
   // Performance calculations
   const stats = useMemo(() => {
@@ -204,10 +214,10 @@ export const TeamDetailsView: React.FC<TeamDetailsViewProps> = ({
                     Group {team.group}
                   </span>
                 )}
-                {stats.standingRow?.isTopSeed && (
+                {(stats.standingRow?.finalPlace === 1 || stats.standingRow?.isTopSeed) && (
                   <span className="px-2.5 py-0.5 rounded-[2px] bg-amber-500/20 border border-amber-500/40 text-[10px] font-black text-amber-300 uppercase font-mono flex items-center gap-1">
                     <Trophy className="w-3 h-3 text-amber-400" />
-                    Top Seed
+                    {stats.standingRow.finalPlace === 1 ? 'Champion' : 'Top Seed'}
                   </span>
                 )}
               </div>

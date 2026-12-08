@@ -47,7 +47,8 @@ function slotToTeam(slot: BracketTeamSlot): TournamentMatch['teamA'] {
   return { id: slot.teamId || '', name, tag, initials: slot.initials || tag, logoUrl: slot.logoUrl };
 }
 
-function bracketToMatch(m: BracketMatch): TournamentMatch {
+/** A finals match in the same shape as group and knockout matches. */
+export function bracketToMatch(m: BracketMatch): TournamentMatch {
   const isFinal = m.id === GRAND_FINAL_ID;
   return {
     id: m.id,
@@ -69,8 +70,8 @@ function bracketToMatch(m: BracketMatch): TournamentMatch {
     walkoverWinnerId: m.walkoverWinnerId,
     winnerId: m.winnerId,
     games: [],
-    totalKillsA: 0,
-    totalKillsB: 0,
+    totalKillsA: m.totalKillsA || 0,
+    totalKillsB: m.totalKillsB || 0,
   };
 }
 

@@ -15,7 +15,8 @@ import {
   INITIAL_FINAL_FOUR_SEEDS,
 } from './bracketEngine';
 import { useTournamentData } from './store';
-import { getKnockoutWinnerIds } from './results';
+import { getContenderIds, getKnockoutWinnerIds } from './results';
+import { calculateOverallStandings } from './scoring';
 import { safeSetItem, safeGetItem, safeRemoveItem } from '@/lib/storage/quotaManager';
 
 const LOCAL_STORAGE_BRACKET_KEY = 'wow_double_elim_matches_v2';
@@ -137,7 +138,9 @@ export function updateBracketWithMatchResult(
   scoreA: number,
   scoreB: number,
   isWalkover = false,
-  walkoverWinnerId?: string
+  walkoverWinnerId?: string,
+  /** Leave out to keep the kills already saved */
+  kills?: { a: number; b: number }
 ): boolean {
   const currentMatches = getStoredBracketMatches();
   const targetKey = Object.keys(currentMatches).find(
@@ -155,6 +158,10 @@ export function updateBracketWithMatchResult(
     cur.status = isWalkover ? 'WALKOVER' : 'COMPLETED';
     cur.isWalkover = isWalkover;
     cur.walkoverWinnerId = walkoverWinnerId;
+    if (isWalkover || kills) {
+      cur.totalKillsA = isWalkover ? 0 : kills!.a;
+      cur.totalKillsB = isWalkover ? 0 : kills!.b;
+    }
 
     // Resolve winnerId and loserId
     const isTeamAWinner = isWalkover
@@ -181,7 +188,12 @@ export function updateBracketWithMatchResult(
 }
 
 export function useDoubleEliminationBracket() {
-  const { standings, matches: tournamentMatches, teams, overallStandings } = useTournamentData();
+  const { standings, matches: tournamentMatches, teams, lastUpdated } = useTournamentData();
+  // Seeding uses the points from before the finals, so the top seed can't change while the finals are played
+  const overallStandings = useMemo(
+    () => calculateOverallStandings(teams, tournamentMatches),
+    [teams, tournamentMatches, lastUpdated]
+  );
   const [matches, setMatches] = useState<Record<string, BracketMatch>>(() => getStoredBracketMatches());
   const [seedMode, setSeedMode] = useState<SeedSourceMode>('LIVE_GROUPS');
   const [manualTopSeedId, setManualTopSeedState] = useState<string | null>(() => {
@@ -203,6 +215,9 @@ export function useDoubleEliminationBracket() {
 
   // Fetch the 4 Contenders for Finals from the Knockout Round (KO-01 to KO-04)
   const knockoutSeeds: BracketTeamSlot[] = useMemo(() => {
+    // Nobody is a contender until every knockout match has a result
+    if (getContenderIds(tournamentMatches).length < 4) return [];
+
     const koCodes = ['KO-01', 'KO-02', 'KO-03', 'KO-04'] as const;
     const koMeta: Record<string, { label: string; defaultA?: any; defaultB?: any }> = {
       'KO-01': { label: 'KO-01 (Group A #1 vs Group B #2)', defaultA: standings.A?.[0], defaultB: standings.B?.[1] },
@@ -280,67 +295,6 @@ export function useDoubleEliminationBracket() {
         }
       }
     });
-
-    // Also check any teams in registrations explicitly flagged as isContenderForFinals
-    if (typeof window !== 'undefined') {
-      try {
-        const rawRegs = safeGetItem('wow_registered_teams');
-        if (rawRegs) {
-          const parsedRegs = JSON.parse(rawRegs);
-          if (Array.isArray(parsedRegs)) {
-            parsedRegs
-              .filter((r: any) => r.isContenderForFinals && r.status === 'APPROVED')
-              .forEach((r: any) => {
-                if (!determinedContenders.some((c) => c.teamId === r.registrationId || c.name === r.teamName)) {
-                  const standingEntry = overallStandings.find(
-                    (s) =>
-                      s.teamId === r.registrationId ||
-                      s.teamName.toLowerCase().trim() === r.teamName.toLowerCase().trim()
-                  );
-                  determinedContenders.push({
-                    teamId: r.registrationId,
-                    name: r.teamName,
-                    tag: r.clanName || r.teamName.slice(0, 3).toUpperCase(),
-                    initials: (r.clanName || r.teamName).slice(0, 3).toUpperCase(),
-                    logoUrl: r.teamLogoUrl || r.teamLogoBase64,
-                    sourceCode: 'ADVANCED',
-                    points: standingEntry?.points ?? 0,
-                    totalKills: standingEntry?.totalKills ?? 0,
-                    standingRank: standingEntry?.rank ?? 999,
-                    isDetermined: true,
-                    sourcePlaceholder: 'Contender for Finals',
-                  });
-                }
-              });
-          }
-        }
-      } catch (e) {
-        console.warn('Error reading contenders from storage:', e);
-      }
-    }
-
-    // Fallback: If knockout matches haven't all been completed, ensure 4 contenders from top active standings or showcase
-    if (determinedContenders.length < 4 && overallStandings.length >= 4) {
-      const activeFromStandings = overallStandings
-        .filter((s) => !s.isEliminated && !determinedContenders.some((dc) => dc.teamId === s.teamId || dc.name === s.teamName))
-        .slice(0, 4 - determinedContenders.length);
-
-      activeFromStandings.forEach((s, idx) => {
-        determinedContenders.push({
-          teamId: s.teamId,
-          name: s.teamName,
-          tag: s.teamTag,
-          initials: s.initials,
-          logoUrl: s.logoUrl,
-          sourceCode: `TOP-${s.rank}`,
-          points: s.points,
-          totalKills: s.totalKills,
-          standingRank: s.rank,
-          isDetermined: true,
-          sourcePlaceholder: `Contender #${determinedContenders.length + 1}`,
-        });
-      });
-    }
 
     // Default Sorting: Directly from Standing Table!
     // Priority 1: standingRank (ascending: 1 is on top of standings table)
@@ -448,7 +402,7 @@ export function useDoubleEliminationBracket() {
   const configureDoubleElimMatchups = useCallback(
     (topSeedTeamId: string, opponentTeamId: string): { success: boolean; error?: string } => {
       const decided = getKnockoutWinnerIds(tournamentMatches).length;
-      if (decided < 4) {
+      if (getContenderIds(tournamentMatches).length < 4) {
         return { success: false, error: `Finish the Knockout Stage first: ${decided} of 4 matches have a result.` };
       }
       const topSeed = knockoutSeeds.find((c) => c.teamId === topSeedTeamId);
@@ -643,6 +597,10 @@ export function useDoubleEliminationBracket() {
         match.status = finalStatus;
         match.isWalkover = finalIsWalkover;
         match.walkoverWinnerId = finalWalkoverWinnerId;
+        if (finalStatus === 'UPCOMING') {
+          delete match.totalKillsA;
+          delete match.totalKillsB;
+        }
 
         const next = { ...prev, [matchId]: match };
         // Save to persistent storage outside of setState updater

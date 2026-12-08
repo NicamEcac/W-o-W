@@ -17,6 +17,7 @@ import {
   ChevronRight,
   AlertTriangle,
   Send,
+  Megaphone,
 } from 'lucide-react';
 import { useAdminStore } from '@/lib/admin/adminStore';
 import { AdminRole } from '@/types/admin';
@@ -26,6 +27,7 @@ export type AdminTab =
   | 'RESULTS'
   | 'REGISTRATIONS'
   | 'MAILBOX'
+  | 'POPUPS'
   | 'SETTINGS'
   | 'AUDIT'
   | 'OUTBOX';
@@ -94,6 +96,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       icon: Send,
       superOnly: true,
       badge: 'Captains',
+    },
+    {
+      id: 'POPUPS' as AdminTab,
+      label: 'Pop-ups',
+      icon: Megaphone,
+      superOnly: true,
+      badge: 'Super Admin',
     },
     {
       id: 'SETTINGS' as AdminTab,

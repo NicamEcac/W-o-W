@@ -26,6 +26,7 @@ export const SYNC_KEYS = [
   'wow_double_elim_matches_v2',
   'wow_double_elim_seeds_v2',
   'wow_manual_top_seed_id',
+  'wow_popups_v1',
   'wow_audit_logs_v1',
 ] as const;
 
@@ -109,8 +110,10 @@ function loadMeta(): SyncMeta {
     const raw = safeGetItem(META_KEY);
     if (raw) {
       const m = JSON.parse(raw);
+      // A site update added a shared key this browser has never loaded: load everything once
+      const hasNewKeys = SYNC_KEYS.some((key) => m.baseline?.[key] === undefined);
       return {
-        version: Number(m.version || 0),
+        version: hasNewKeys ? -1 : Number(m.version || 0),
         scope: m.scope || null,
         keyVersions: m.keyVersions || {},
         baseline: m.baseline || {},
@@ -362,6 +365,26 @@ async function pullStateOverwriting(keys: string[]): Promise<void> {
   const token = getAdminToken();
   const resp = await callBackend<StateResponse>({ action: 'getState', sinceVersion: -1, token: token || undefined });
   if (resp.success && !resp.unchanged) notifyApp(applyRemote(resp, keys));
+}
+
+/* ---------------- pop-ups ---------------- */
+
+/** True if the Apps Script has been updated to the version that stores pop-ups. Throws if it can't be reached. */
+export async function backendSupportsPopups(): Promise<boolean> {
+  const resp = await callBackend<{ supportedActions?: string[] }>({ action: 'ping' });
+  return Boolean(resp.supportedActions?.includes('uploadPopupImage'));
+}
+
+/** Uploads a pop-up image to Google Drive and returns its link. */
+export async function uploadPopupImage(image: { base64: string; mimeType: string; fileName: string }): Promise<string> {
+  const token = getAdminToken();
+  if (!token) throw new Error('Your admin login has expired. Log in again.');
+  const resp = await callBackend<{ success: boolean; url?: string; message?: string }>(
+    { action: 'uploadPopupImage', token, imageBase64: image.base64, mimeType: image.mimeType, fileName: image.fileName },
+    90_000
+  );
+  if (!resp.success || !resp.url) throw new Error(resp.message || 'The image could not be uploaded.');
+  return resp.url;
 }
 
 /* ---------------- admin login ---------------- */

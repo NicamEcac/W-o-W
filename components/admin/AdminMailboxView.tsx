@@ -22,7 +22,7 @@ import { useAdminStore } from '@/lib/admin/adminStore';
 import { generateAnnouncementEmail, dispatchEmailNotification } from '@/lib/email';
 import { RegisteredTeamRecord } from '@/types/admin';
 import { getStoredMatches } from '@/lib/tournament/store';
-import { getKnockoutWinnerIds } from '@/lib/tournament/results';
+import { getContenderIds } from '@/lib/tournament/results';
 import { cn } from '@/lib/utils';
 import { safeSetItem, safeGetItem, safeRemoveItem } from '@/lib/storage/quotaManager';
 
@@ -49,8 +49,8 @@ export const AdminMailboxView: React.FC = () => {
     return registrations.filter((r) => r.status === 'APPROVED');
   }, [registrations]);
 
-  // Contenders for Finals are the knockout winners
-  const contenderIds = useMemo(() => getKnockoutWinnerIds(getStoredMatches()), [approvedTeams, recipientType]);
+  // Contenders for Finals: the 4 knockout winners, once every knockout is finished
+  const contenderIds = useMemo(() => getContenderIds(getStoredMatches()), [approvedTeams, recipientType]);
 
   // Calculate recipients based on selection
   const recipientTeams = useMemo(() => {

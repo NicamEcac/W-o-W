@@ -6,6 +6,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { TournamentMatch, GroupStanding, KnockoutMatchPairing } from '@/types';
+import { BracketMatch } from '@/types/bracket';
 import { OFFICIAL_TEAMS, INITIAL_MATCHES } from './scheduleData';
 import {
   calculateGroupStandings,
@@ -16,7 +17,7 @@ import {
 } from './scoring';
 import { safeSetItem, safeGetItem, safeRemoveItem } from '@/lib/storage/quotaManager';
 import { createDefaultBracketMatches, INITIAL_FINAL_FOUR_SEEDS } from './bracketEngine';
-import { saveStoredBracketMatches } from './bracketStore';
+import { getComputedBracketMatches, saveStoredBracketMatches } from './bracketStore';
 import { getPublishedStatus } from './results';
 
 const LOCAL_STORAGE_MATCHES_KEY = 'wow_tournament_matches_v1';
@@ -317,6 +318,9 @@ export function useTournamentData() {
       if (e.key === 'wow_registered_teams') {
         setTeams(getRegisteredTournamentTeams());
       }
+      if (e.key === 'wow_double_elim_matches_v2' || e.key === 'wow_double_elim_seeds_v2') {
+        setLastUpdated(new Date());
+      }
     };
 
     const handleRegistrationChange = () => {
@@ -332,11 +336,14 @@ export function useTournamentData() {
     window.addEventListener('storage', handleStorage);
     window.addEventListener('wow_registrations_updated', handleRegistrationChange);
     window.addEventListener('wow_standings_updated', handleStandingsChange);
+    // Finals results count in the standings too
+    window.addEventListener('wow_bracket_updated', handleStandingsChange);
     return () => {
       window.removeEventListener(MATCHES_UPDATE_EVENT, handleUpdate);
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('wow_registrations_updated', handleRegistrationChange);
       window.removeEventListener('wow_standings_updated', handleStandingsChange);
+      window.removeEventListener('wow_bracket_updated', handleStandingsChange);
     };
   }, []);
 
@@ -395,8 +402,14 @@ export function useTournamentData() {
   // Derive knockout bracket pairings dynamically from current standings
   const knockoutPairings = useMemo(() => generateKnockoutPairings(standings), [standings]);
 
-  // Compute single overall tournament standings for all 16 teams
-  const overallStandings = useMemo(() => calculateOverallStandings(teams, matches), [teams, matches, lastUpdated]);
+  // Finals matches (double elimination and Grand Final) are stored separately from the other matches
+  const bracketMatches = useMemo((): Record<string, BracketMatch> => getComputedBracketMatches(), [matches, lastUpdated]);
+
+  // Overall standings for all 16 teams, from the first group match to the Grand Final
+  const overallStandings = useMemo(
+    () => calculateOverallStandings(teams, matches, bracketMatches),
+    [teams, matches, bracketMatches, lastUpdated]
+  );
 
   return {
     matches,
@@ -404,6 +417,7 @@ export function useTournamentData() {
     standings,
     knockoutPairings,
     overallStandings,
+    bracketMatches,
     isLoading,
     lastUpdated,
     updateMatchResult,

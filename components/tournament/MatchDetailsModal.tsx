@@ -185,7 +185,7 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
       : match.teamB
     : null;
 
-  // Finals matches are stored in the bracket: they have no kill totals and can't be moved, copied or deleted
+  // Finals matches are stored in the bracket: they can't be moved, copied or deleted
   const isBracketMatch = isBracketMatchId(match.id);
   const format = match.format || (match.stage === 'GROUP_STAGE' ? 'BO1' : 'BO3');
   const validScores = getValidScores(format);
@@ -713,7 +713,7 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
                 )}
 
                 {/* Kills */}
-                {!isWalkover && !isBracketMatch && (
+                {!isWalkover && (
                   <div className="grid grid-cols-2 gap-2">
                     {[
                       { team: match.teamA, kills: killsA, setKills: setKillsA },

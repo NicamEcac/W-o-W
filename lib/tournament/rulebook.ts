@@ -35,6 +35,8 @@ export const POINTS_TABLE: Array<{ stage: string; result: string; winner: number
   { stage: 'BO3 series', result: '2–0 win', winner: 3, loser: 0 },
   { stage: 'BO3 series', result: '2–1 win', winner: 2, loser: 1 },
   { stage: 'BO3 series', result: 'Walkover', winner: 2, loser: 0 },
+  { stage: 'Grand Final (BO5)', result: 'Win', winner: 3, loser: 0 },
+  { stage: 'Grand Final (BO5)', result: 'Walkover', winner: 2, loser: 0 },
 ];
 
 export const RULEBOOK: RuleSection[] = [

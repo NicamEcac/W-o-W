@@ -56,7 +56,8 @@ export const StandingsPreview: React.FC<StandingsPreviewProps> = ({
                 topTeams.map((item, idx) => {
                   const rankNum = item.rank || idx + 1;
                   const isTop4 = rankNum <= 4;
-                  const isEliminated = Boolean(item.isEliminated);
+                  // The final four stay fully visible after they are knocked out
+                  const isEliminated = Boolean(item.isEliminated) && !item.finalPlace;
 
                   return (
                     <tr

@@ -46,6 +46,8 @@ export interface BracketMatch {
   teamB: BracketTeamSlot;
   scoreA: number; // 0, 1, 2, 3
   scoreB: number; // 0, 1, 2, 3
+  totalKillsA?: number;
+  totalKillsB?: number;
   format: 'BO3' | 'BO5';
   status: BracketMatchStatus;
   winner?: BracketTeamSlot;

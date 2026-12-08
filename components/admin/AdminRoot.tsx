@@ -6,6 +6,7 @@ import { AdminDashboardView } from './AdminDashboardView';
 import { AdminResultsView } from './AdminResultsView';
 import { AdminRegistrationsView } from './AdminRegistrationsView';
 import { AdminMailboxView } from './AdminMailboxView';
+import { AdminPopupsView } from './AdminPopupsView';
 import { AdminSettingsView } from './AdminSettingsView';
 import { AdminAuditView } from './AdminAuditView';
 import { AdminEmailOutboxView } from './AdminEmailOutboxView';
@@ -26,6 +27,7 @@ export const AdminRoot: React.FC<AdminRootProps> = ({
       if (p.includes('/admin/results')) return 'RESULTS';
       if (p.includes('/admin/registrations')) return 'REGISTRATIONS';
       if (p.includes('/admin/mailbox')) return 'MAILBOX';
+      if (p.includes('/admin/popups')) return 'POPUPS';
       if (p.includes('/admin/settings')) return 'SETTINGS';
       if (p.includes('/admin/audit')) return 'AUDIT';
       if (p.includes('/admin/outbox')) return 'OUTBOX';
@@ -51,6 +53,7 @@ export const AdminRoot: React.FC<AdminRootProps> = ({
     if (isAuthenticated && role === 'MATCH_ADMIN') {
       if (
         activeTab === 'REGISTRATIONS' ||
+        activeTab === 'POPUPS' ||
         activeTab === 'SETTINGS' ||
         activeTab === 'AUDIT' ||
         activeTab === 'OUTBOX'
@@ -81,6 +84,8 @@ export const AdminRoot: React.FC<AdminRootProps> = ({
         return <AdminRegistrationsView />;
       case 'MAILBOX':
         return <AdminMailboxView />;
+      case 'POPUPS':
+        return <AdminPopupsView />;
       case 'SETTINGS':
         return <AdminSettingsView />;
       case 'AUDIT':

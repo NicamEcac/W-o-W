@@ -31,6 +31,7 @@ const CONFIG = {
     LOGOS: 'Team Logos',
     PHOTOS: 'Player Photos',
     ASSETS: 'Tournament Assets',
+    POPUPS: 'Popup Images',
   },
 };
 
@@ -107,13 +108,16 @@ function doPost(e) {
     if (action === 'saveState') {
       return jsonResponse(handleSaveState(payload));
     }
+    if (action === 'uploadPopupImage') {
+      return jsonResponse(handleUploadPopupImage(payload));
+    }
 
     // 1. Health & Ping
     if (action === 'ping' || action === 'status') {
       return jsonResponse({
         success: true,
         status: 'active',
-        version: '2.5.0',
+        version: '2.6.0',
         tournament: CONFIG.TOURNAMENT_NAME,
         organizer: CONFIG.ORGANIZER_NAME,
         supportedActions: [
@@ -132,6 +136,7 @@ function doPost(e) {
           'updateTeamStatus',
           'getState',
           'saveState',
+          'uploadPopupImage',
           'adminLogin',
           'adminLogout',
           'ping',
@@ -456,6 +461,7 @@ function doPost(e) {
         'updateTeamStatus',
         'getState',
         'saveState',
+        'uploadPopupImage',
         'adminLogin',
         'adminLogout',
         'ping',

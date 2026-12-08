@@ -41,7 +41,7 @@ import { calculateGroupStandings, calculateOverallStandings, calculateMatchPoint
 import { OFFICIAL_TEAMS } from '@/lib/tournament/scheduleData';
 import { isFinished } from '@/lib/tournament/progress';
 import {
-  getKnockoutWinnerIds,
+  getContenderIds,
   getPublishedStatus,
   getScoreError,
   getWalkoverScore,
@@ -1242,6 +1242,8 @@ export function useAdminStore() {
         games?: TournamentMatch['games'];
         notes?: string;
         isTiebreaker?: boolean;
+        /** Finals only: undefined keeps the kills already saved */
+        bracketKills?: { a: number; b: number };
         /** false = save without emailing the captains */
         sendEmails?: boolean;
         /** Called as soon as the result is saved, before the emails go out */
@@ -1260,6 +1262,10 @@ export function useAdminStore() {
             walkoverWinnerId: opt.walkoverWinnerId ?? opt.winnerId,
             totalKillsA: opt.totalKillsA ?? opt.killsA ?? 0,
             totalKillsB: opt.totalKillsB ?? opt.killsB ?? 0,
+            bracketKills:
+              opt.totalKillsA !== undefined && opt.totalKillsB !== undefined
+                ? { a: opt.totalKillsA, b: opt.totalKillsB }
+                : undefined,
             games: opt.games,
             notes: opt.notes,
             isTiebreaker: opt.isTiebreaker,
@@ -1406,7 +1412,8 @@ export function useAdminStore() {
           scoreA,
           scoreB,
           Boolean(params.isWalkover),
-          params.isWalkover ? winner.teamId : undefined
+          params.isWalkover ? winner.teamId : undefined,
+          params.bracketKills
         );
 
         const stage = bMatch.roundName || (bMatch.bracketType === 'GRAND_FINAL' ? 'Grand Final' : 'Double Elimination');
@@ -3994,7 +4001,7 @@ export function useAdminStore() {
           targets = approved.filter((r) => r.group === 'D');
           break;
         case 'CONTENDERS':
-          targets = approved.filter((r) => getKnockoutWinnerIds(getStoredMatches()).includes(r.registrationId));
+          targets = approved.filter((r) => getContenderIds(getStoredMatches()).includes(r.registrationId));
           break;
         case 'CUSTOM':
           if (params.teamIds?.length) {

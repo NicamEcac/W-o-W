@@ -5,6 +5,7 @@ export * from './AdminRegistrationsView';
 export * from './AdminMailboxView';
 export * from './AdminResultsView';
 export * from './AdminSettingsView';
+export * from './AdminPopupsView';
 export * from './AdminAuditView';
 export * from './AdminEmailOutboxView';
 export * from './AdminRoot';

@@ -26,6 +26,9 @@
  */
 
 import { TournamentMatch, GroupStanding, KnockoutMatchPairing } from '@/types';
+import { BracketMatch } from '@/types/bracket';
+import { bracketToMatch } from './progress';
+import { getContenderIds } from './results';
 
 export interface TournamentTeamRef {
   id: string;
@@ -54,6 +57,8 @@ export interface OverallTournamentStanding {
   isEliminated: boolean;
   eliminationStage?: string;
   isTopSeed?: boolean;
+  /** 1 = champion ... 4 = fourth, once decided in the finals */
+  finalPlace?: 1 | 2 | 3 | 4;
 }
 
 export interface MatchPointsResult {
@@ -592,13 +597,16 @@ export function generateKnockoutPairings(
  * Columns: Rank, Team, Matches Played, Wins, Losses, Total Kills, Points.
  * Sorts automatically by: Points (desc), Total Kills (desc), Wins (desc).
  * Dynamically computes isEliminated so eliminated teams appear with lower opacity.
- * Computes isTopSeed for the leading contender heading into Double Elimination.
+ * Counts every stage: groups, knockouts and (when bracketMatches is given) the finals.
+ * Computes isTopSeed for the leading contender once the Knockout Stage is finished.
  */
 export function calculateOverallStandings(
   teams: TournamentTeamRef[],
   matches: TournamentMatch[],
-  bracketMatches?: Record<string, any>
+  bracketMatches?: Record<string, BracketMatch>
 ): OverallTournamentStanding[] {
+  // Finals results. "winner" is only set when both teams are known and the score is final.
+  const finals = Object.values(bracketMatches || {}).filter((m) => m?.winner?.teamId && m?.loser?.teamId);
   const standingsMap = new Map<string, OverallTournamentStanding>();
 
   // 1. Initialize all teams
@@ -663,7 +671,7 @@ export function calculateOverallStandings(
   }
 
   // 2. Accumulate match statistics across all tournament matches (excluding Tiebreakers)
-  for (const match of matches) {
+  for (const match of [...matches, ...finals.map(bracketToMatch)]) {
     if (match.isTiebreaker || (match as any).matchType === 'TIEBREAKER' || match.stage === ('TIEBREAKER' as any)) {
       continue;
     }
@@ -741,34 +749,22 @@ export function calculateOverallStandings(
     }
   }
 
-  // C. Double Elimination Bracket Losers
-  if (bracketMatches) {
-    const lb1 = bracketMatches['LB-M4'];
-    if (lb1 && (lb1.status === 'COMPLETED' || lb1.status === 'WALKOVER')) {
-      const loserId = lb1.loserId || lb1.loser?.teamId;
-      if (loserId && standingsMap.has(loserId)) {
-        const loser = standingsMap.get(loserId)!;
-        loser.isEliminated = true;
-        loser.eliminationStage = 'Double Elimination (4th Place)';
-      }
+  // C. Finals: losers of the two lower bracket matches and the Grand Final are out
+  const place = (teamId: string | undefined, finalPlace: 1 | 2 | 3 | 4, eliminationStage?: string) => {
+    const team = teamId ? standingsMap.get(teamId) : undefined;
+    if (!team) return;
+    team.finalPlace = finalPlace;
+    if (eliminationStage) {
+      team.isEliminated = true;
+      team.eliminationStage = eliminationStage;
     }
-    const lbf = bracketMatches['LB-M5'];
-    if (lbf && (lbf.status === 'COMPLETED' || lbf.status === 'WALKOVER')) {
-      const loserId = lbf.loserId || lbf.loser?.teamId;
-      if (loserId && standingsMap.has(loserId)) {
-        const loser = standingsMap.get(loserId)!;
-        loser.isEliminated = true;
-        loser.eliminationStage = 'Double Elimination (3rd Place)';
-      }
-    }
-    const gf = bracketMatches['GF-M6'];
-    if (gf && (gf.status === 'COMPLETED' || gf.status === 'WALKOVER')) {
-      const loserId = gf.loserId || gf.loser?.teamId;
-      if (loserId && standingsMap.has(loserId)) {
-        const loser = standingsMap.get(loserId)!;
-        loser.isEliminated = true;
-        loser.eliminationStage = 'Grand Final (Runner-Up)';
-      }
+  };
+  for (const m of finals) {
+    if (m.id === 'LB-M4') place(m.loser?.teamId, 4, '4th Place');
+    if (m.id === 'LB-M5') place(m.loser?.teamId, 3, '3rd Place');
+    if (m.id === 'GF-M6') {
+      place(m.loser?.teamId, 2, 'Runner-Up');
+      place(m.winner?.teamId, 1);
     }
   }
 
@@ -815,11 +811,14 @@ export function calculateOverallStandings(
     t.rank = idx + 1;
   });
 
-  // 5. Calculate TOP SEED: Highest ranked team among remaining active contenders
-  const activeContenders = list.filter((t) => !t.isEliminated);
-  if (activeContenders.length > 0) {
-    activeContenders[0].isTopSeed = true;
-  }
+  // 5. TOP SEED: the team placed first in the finals bracket, or before the matchups are
+  // assigned the highest ranked contender. Nobody is top seed until the knockouts are finished.
+  const contenderIds = getContenderIds(matches);
+  const assignedTopSeed = bracketMatches?.['UB-M1']?.teamA;
+  const topSeed =
+    (assignedTopSeed?.isDetermined && list.find((t) => t.teamId === assignedTopSeed.teamId)) ||
+    list.find((t) => contenderIds.includes(t.teamId));
+  if (topSeed) topSeed.isTopSeed = true;
 
   return list;
 }

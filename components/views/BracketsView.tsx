@@ -489,7 +489,7 @@ export const BracketsView: React.FC = () => {
                                       )}
                                     </div>
                                   </td>
-                                  <td className="py-2.5 px-2 text-center font-mono">{row.matchesPlayed}</td>
+                                  <td className="py-2.5 px-2 text-center font-mono">{row.played}</td>
                                   <td className="py-2.5 px-2 text-center font-mono text-emerald-400">{row.wins}</td>
                                   <td className="py-2.5 px-2 text-center font-mono text-rose-400">{row.losses}</td>
                                   <td className="py-2.5 px-2 text-center font-mono text-amber-400">{row.kills}</td>

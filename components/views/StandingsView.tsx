@@ -35,6 +35,7 @@ export const StandingsView: React.FC = () => {
   const [isResolveTieModalOpen, setIsResolveTieModalOpen] = useState(false);
   const [isEditStandingsModalOpen, setIsEditStandingsModalOpen] = useState(false);
 
+  const hasChampion = overallStandings.some((t) => t.finalPlace === 1);
   const activeTeamsCount = overallStandings.filter((t) => !t.isEliminated).length;
   const eliminatedTeamsCount = overallStandings.filter((t) => t.isEliminated).length;
 
@@ -56,7 +57,7 @@ export const StandingsView: React.FC = () => {
             </span>
             <span className="text-white/20 hidden sm:inline">•</span>
             <span className="text-[#A1A1AA]">
-              <strong>BO3:</strong> 2-0 (3 PTS), 2-1 (2 PTS / 1 PT), Walkover (2 PTS) • <strong>BO1:</strong> Winner (1 PT)
+              <strong>BO3:</strong> 2-0 (3 PTS), 2-1 (2 PTS / 1 PT), Walkover (2 PTS) • <strong>BO1:</strong> Winner (1 PT) • <strong>Grand Final:</strong> Winner (3 PTS)
             </span>
           </div>
 
@@ -132,7 +133,7 @@ export const StandingsView: React.FC = () => {
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.6)]" />
-              <span className="text-white font-bold">{activeTeamsCount} Active Contenders</span>
+              <span className="text-white font-bold">{hasChampion ? 'Tournament finished' : `${activeTeamsCount} Active Teams`}</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-[#52525B]" />
@@ -140,7 +141,7 @@ export const StandingsView: React.FC = () => {
             </div>
           </div>
           <span className="text-[11px] text-[#A1A1AA] hidden sm:inline">
-            Eliminated teams fade to lower opacity • Active contenders fully highlighted
+            Counts every stage, from the groups to the Grand Final
           </span>
         </div>
 
@@ -163,8 +164,11 @@ export const StandingsView: React.FC = () => {
               <tbody className="divide-y divide-white/[0.03]">
                 {overallStandings.length > 0 ? (
                   overallStandings.map((team, idx) => {
-                    const isTopSeed = team.isTopSeed && !team.isEliminated;
-                    const isEliminated = team.isEliminated;
+                    const isChampion = team.finalPlace === 1;
+                    // Highlighted row: the top seed during the finals, then the champion
+                    const isTopSeed = hasChampion ? isChampion : team.isTopSeed && !team.isEliminated;
+                    // The final four stay fully visible after they are knocked out
+                    const isEliminated = team.isEliminated && !team.finalPlace;
 
                     return (
                       <tr
@@ -225,7 +229,7 @@ export const StandingsView: React.FC = () => {
                                 {isTopSeed && (
                                   <span className="px-2 py-0.5 rounded-[2px] bg-[#E63946] text-white font-mono text-[9px] font-black uppercase flex items-center gap-1 shadow-[0_0_8px_rgba(230,57,70,0.8)]">
                                     <Crown className="w-2.5 h-2.5" />
-                                    TOP SEED
+                                    {isChampion ? 'CHAMPION' : 'TOP SEED'}
                                   </span>
                                 )}
                               </div>
@@ -265,7 +269,18 @@ export const StandingsView: React.FC = () => {
 
                         {/* Status (Active vs Eliminated) */}
                         <td className="py-3.5 px-4 text-center">
-                          {isEliminated ? (
+                          {team.finalPlace ? (
+                            <span
+                              className={cn(
+                                'px-2.5 py-0.5 rounded-[2px] border text-[10px] font-mono font-bold uppercase whitespace-nowrap',
+                                isChampion
+                                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+                                  : 'bg-white/[0.06] text-white border-white/20'
+                              )}
+                            >
+                              {isChampion ? 'Champion' : team.eliminationStage}
+                            </span>
+                          ) : isEliminated ? (
                             <span className="px-2.5 py-0.5 rounded-[2px] bg-white/[0.04] text-[#71717A] border border-white/[0.06] text-[10px] font-mono font-bold uppercase">
                               {team.eliminationStage ? `Out (${team.eliminationStage})` : 'Eliminated'}
                             </span>
