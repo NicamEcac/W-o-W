@@ -21,8 +21,10 @@ import {
 import { useAdminStore } from '@/lib/admin/adminStore';
 import { generateAnnouncementEmail, dispatchEmailNotification } from '@/lib/email';
 import { RegisteredTeamRecord } from '@/types/admin';
+import { getStoredMatches } from '@/lib/tournament/store';
+import { getKnockoutWinnerIds } from '@/lib/tournament/results';
 import { cn } from '@/lib/utils';
-import { safeSetItem, safeGetItem } from '@/lib/storage/quotaManager';
+import { safeSetItem, safeGetItem, safeRemoveItem } from '@/lib/storage/quotaManager';
 
 export const AdminMailboxView: React.FC = () => {
   const { registrations, user, sendTournamentAnnouncement } = useAdminStore();
@@ -47,6 +49,9 @@ export const AdminMailboxView: React.FC = () => {
     return registrations.filter((r) => r.status === 'APPROVED');
   }, [registrations]);
 
+  // Contenders for Finals are the knockout winners
+  const contenderIds = useMemo(() => getKnockoutWinnerIds(getStoredMatches()), [approvedTeams, recipientType]);
+
   // Calculate recipients based on selection
   const recipientTeams = useMemo(() => {
     switch (recipientType) {
@@ -61,13 +66,13 @@ export const AdminMailboxView: React.FC = () => {
       case 'GROUP_D':
         return approvedTeams.filter((r) => r.group === 'D');
       case 'CONTENDERS':
-        return approvedTeams.filter((r) => r.isContenderForFinals);
+        return approvedTeams.filter((r) => contenderIds.includes(r.registrationId));
       case 'CUSTOM':
         return approvedTeams.filter((r) => selectedTeamIds.includes(r.registrationId));
       default:
         return approvedTeams;
     }
-  }, [approvedTeams, recipientType, selectedTeamIds]);
+  }, [approvedTeams, recipientType, selectedTeamIds, contenderIds]);
 
   // Generate live preview HTML
   const previewPayload = useMemo(() => {
@@ -212,7 +217,7 @@ export const AdminMailboxView: React.FC = () => {
       setImportantDate('');
       setImportantTime('');
       setAttachmentName('');
-      localStorage.removeItem('wow_mailbox_draft');
+      safeRemoveItem('wow_mailbox_draft');
     } else {
       setStatusNotice({ type: 'error', message: res.error || 'Failed to dispatch announcement.' });
     }
@@ -308,7 +313,7 @@ export const AdminMailboxView: React.FC = () => {
                 {
                   id: 'CONTENDERS',
                   label: 'Contenders for Finals',
-                  count: approvedTeams.filter((t) => t.isContenderForFinals).length,
+                  count: approvedTeams.filter((t) => contenderIds.includes(t.registrationId)).length,
                 },
                 { id: 'CUSTOM', label: 'Custom Squads', count: selectedTeamIds.length },
               ].map((aud) => (

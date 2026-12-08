@@ -29,6 +29,8 @@ import {
   Clock,
 } from 'lucide-react';
 import { BracketMatch } from '@/types/bracket';
+import { saveBracketScore } from '@/lib/admin/bracketResult';
+import { publishWithNotice } from '@/lib/admin/publishNotice';
 import { useDoubleEliminationBracket } from '@/lib/tournament/bracketStore';
 import { useAdminStore } from '@/lib/admin/adminStore';
 import { BracketMatchCard } from './BracketMatchCard';
@@ -65,7 +67,7 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
 
   const handlePublishBracketMatch = async (matchId: string) => {
     if (!isAdmin) return;
-    await publishMatch(matchId);
+    await publishWithNotice(publishMatch, matchId);
   };
 
   const onPublishMatch = isAdmin ? handlePublishBracketMatch : undefined;
@@ -78,10 +80,7 @@ export const DoubleEliminationBracket: React.FC<DoubleEliminationBracketProps> =
     isWalkover?: boolean,
     walkoverWinnerId?: string
   ) => {
-    updateMatchScore(matchId, scoreA, scoreB, status, isWalkover, walkoverWinnerId);
-    const winA = isWalkover ? walkoverWinnerId === selectedMatch?.teamA.teamId : scoreA > scoreB;
-    const winnerId = walkoverWinnerId || (winA ? selectedMatch?.teamA.teamId : selectedMatch?.teamB.teamId);
-    saveMatchResult(matchId, scoreA, scoreB, isWalkover, winnerId);
+    saveBracketScore({ updateMatchScore, saveMatchResult }, matchId, scoreA, scoreB, status, isWalkover, walkoverWinnerId);
   };
 
   const m1 = bracket.allMatches['UB-M1'];

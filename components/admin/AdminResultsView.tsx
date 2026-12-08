@@ -35,9 +35,21 @@ import { TournamentMatch, GameScore } from '@/types';
 import { RegisteredTeamRecord } from '@/types/admin';
 import { BracketMatch } from '@/types/bracket';
 import { MatchDetailsModal } from '@/components/tournament/MatchDetailsModal';
+import { describeSave, getKnockoutWinnerIds } from '@/lib/tournament/results';
+import { isFinished } from '@/lib/tournament/progress';
+import { showToast } from '@/lib/toast';
+import { publishWithNotice } from '@/lib/admin/publishNotice';
 import { cn } from '@/lib/utils';
 
 type WorkflowStep = 'STEP_1_GROUPS' | 'STEP_2_GROUP_MATCHES' | 'STEP_3_KNOCKOUT' | 'STEP_4_DOUBLE_ELIM' | 'STEP_5_GRAND_FINAL';
+
+/** Finals dates can be stored as "OCT 01, 2026"; date inputs need 2026-10-01. */
+function toDateInput(date?: string): string {
+  if (!date || /^\d{4}-\d{2}-\d{2}$/.test(date)) return date || '';
+  const d = new Date(date);
+  if (isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 export const AdminResultsView: React.FC = () => {
   const { matches, standings } = useTournamentData();
@@ -49,7 +61,6 @@ export const AdminResultsView: React.FC = () => {
     updateMatchSchedule,
     saveMatchResult,
     assignKnockoutMatch,
-    setContendersForFinals,
     simulateTournament,
     resetTournament,
     removeAllMatches,
@@ -65,7 +76,6 @@ export const AdminResultsView: React.FC = () => {
 
   const {
     bracket,
-    updateMatchScore,
     resetBracket,
     contenders,
     topSeed,
@@ -79,7 +89,6 @@ export const AdminResultsView: React.FC = () => {
 
   const [selectedOpponentId, setSelectedOpponentId] = useState<string>('');
   const [activeStep, setActiveStep] = useState<WorkflowStep>('STEP_1_GROUPS');
-  const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [publishingMatchId, setPublishingMatchId] = useState<string | null>(null);
   const [savingMatchId, setSavingMatchId] = useState<string | null>(null);
   const [isInformingGroups, setIsInformingGroups] = useState(false);
@@ -129,39 +138,31 @@ export const AdminResultsView: React.FC = () => {
     };
   }, []);
 
-  // Save Double Elimination BO3 Score with Email Dispatch
-  const handleSaveDoubleElimScore = useCallback(
-    async (bMatch: BracketMatch, sA: number, sB: number) => {
-      updateMatchScore(bMatch.id, sA, sB);
-      const winA = sA > sB;
-      const winnerId = winA ? bMatch.teamA.teamId : bMatch.teamB.teamId;
-      const res = await saveMatchResult(bMatch.id, sA, sB, false, winnerId);
-      if (res.success) {
-        notify('success', `Score recorded: ${bMatch.teamA.name} ${sA} - ${sB} ${bMatch.teamB.name}. Result emails dispatched to leaders.`);
-      } else {
-        notify('success', `Score updated to ${sA} - ${sB}.`);
-      }
-    },
-    [updateMatchScore, saveMatchResult]
-  );
-
-  // Save Grand Final BO5 Score with Email Dispatch
-  const handleSaveGrandFinalScore = useCallback(
-    async (sA: number, sB: number) => {
-      const gfm = bracket.allMatches?.['GF-M6'] || bracket.grandFinalRound?.matches?.[0];
-      const matchId = gfm?.id || 'GF-M6';
-      updateMatchScore(matchId, sA, sB);
-      const winA = sA > sB;
-      const winnerId = winA ? gfm?.teamA?.teamId : gfm?.teamB?.teamId;
-      const res = await saveMatchResult(matchId, sA, sB, false, winnerId);
-      if (res.success) {
-        notify('success', `Grand Final score set to ${sA} - ${sB}. Official championship notifications dispatched to leaders.`);
-      } else {
-        notify('success', `Grand Final score set to ${sA} - ${sB}.`);
-      }
-    },
-    [bracket, updateMatchScore, saveMatchResult]
-  );
+  // Score buttons for the finals: save the result and email both captains
+  const handleSaveFinalsScore = async (bMatch: BracketMatch, sA: number, sB: number) => {
+    const isCorrection = isFinished(bMatch);
+    if (
+      !window.confirm(
+        `${isCorrection ? 'Change the result to' : 'Save this result'}: ${bMatch.teamA.name} ${sA}-${sB} ${bMatch.teamB.name}?\n\nBoth captains will be emailed.`
+      )
+    ) {
+      return;
+    }
+    setSavingMatchId(bMatch.id);
+    try {
+      const res = await saveMatchResult(bMatch.id, {
+        scoreA: sA,
+        scoreB: sB,
+        onSaved: (summary: string) => showToast('info', `${summary} Sending result emails...`),
+      });
+      const { type, message } = describeSave(res);
+      showToast(type, message);
+    } catch (e: any) {
+      showToast('error', e?.message || 'Something went wrong while saving the result.');
+    } finally {
+      setSavingMatchId(null);
+    }
+  };
 
   // Handle Disptaching Group Assignment Emails to All 16 Captains
   const handleInformGroups = async () => {
@@ -197,11 +198,7 @@ export const AdminResultsView: React.FC = () => {
   const [teamSearch, setTeamSearch] = useState('');
   const [groupMatchFilter, setGroupMatchFilter] = useState<'ALL' | 'A' | 'B' | 'C' | 'D'>('ALL');
 
-  // Flash notification helper
-  const notify = (type: 'success' | 'error', message: string) => {
-    setNotification({ type, message });
-    setTimeout(() => setNotification(null), 5000);
-  };
+  const notify = showToast;
 
   const handleRunSimulation = () => {
     setIsSimulating(true);
@@ -349,40 +346,8 @@ export const AdminResultsView: React.FC = () => {
   // Publish a match and notify captains
   const handlePublishMatch = async (matchId: string) => {
     setPublishingMatchId(matchId);
-    try {
-      const res = await publishMatch(matchId);
-      if (res.success) {
-        notify('success', `Match published! ${res.emailsSent || 0} announcement email(s) sent to captains.`);
-      } else {
-        notify('error', res.error || 'Failed to publish match.');
-      }
-    } catch (e: any) {
-      notify('error', e.message || 'Publishing error.');
-    } finally {
-      setPublishingMatchId(null);
-    }
-  };
-
-  // Save quick score for BO1 match
-  const handleSaveBO1Score = (match: TournamentMatch, winner: 'A' | 'B') => {
-    setSavingMatchId(match.id);
-    const scoreA = winner === 'A' ? 1 : 0;
-    const scoreB = winner === 'B' ? 1 : 0;
-    const res = saveMatchResult(match.id, scoreA, scoreB, false, undefined, [
-      {
-        gameNumber: 1,
-        winnerId: winner === 'A' ? match.teamA.id : match.teamB.id,
-        scoreA: winner === 'A' ? 15 : 6,
-        scoreB: winner === 'A' ? 6 : 15,
-        duration: '16:20',
-      },
-    ]);
-    setSavingMatchId(null);
-    if (res.success) {
-      notify('success', `Score recorded: ${match.teamA.name} ${scoreA} - ${scoreB} ${match.teamB.name}`);
-    } else {
-      notify('error', res.error || 'Failed to record score.');
-    }
+    await publishWithNotice(publishMatch, matchId, groupMatches.some((m) => m.id === matchId));
+    setPublishingMatchId(null);
   };
 
   // PANEL 3: Qualified top 8 teams from group stage
@@ -409,7 +374,7 @@ export const AdminResultsView: React.FC = () => {
           qualified.push({
             teamId: s.teamId,
             teamName: s.teamName,
-            tag: s.tag,
+            tag: s.teamTag,
             group: grp,
             rank: idx + 1,
             logoUrl: s.logoUrl,
@@ -431,53 +396,8 @@ export const AdminResultsView: React.FC = () => {
     );
   }, [matches]);
 
-  // Contenders for Finals (Last 4 Teams)
-  const contendersForFinals = useMemo(() => {
-    const winners: string[] = [];
-    knockoutMatches.forEach((m) => {
-      if (m.status === 'COMPLETED') {
-        if (m.seriesScoreA > m.seriesScoreB) {
-          winners.push(m.teamA.id || m.teamA.name);
-        } else if (m.seriesScoreB > m.seriesScoreA) {
-          winners.push(m.teamB.id || m.teamB.name);
-        }
-      }
-    });
-
-    // Also include any explicitly flagged teams from storage
-    const flagged = approvedTeams.filter((t) => t.isContenderForFinals).map((t) => t.registrationId);
-    const combined = Array.from(new Set([...winners, ...flagged]));
-    return combined;
-  }, [knockoutMatches, approvedTeams]);
-
-  // Save BO3 Score for Knockout or Double Elim
-  const handleSaveBO3Score = (match: TournamentMatch, scoreA: number, scoreB: number) => {
-    setSavingMatchId(match.id);
-    const winner = scoreA > scoreB ? 'TEAM_A' : 'TEAM_B';
-    const games: GameScore[] = [];
-    for (let i = 1; i <= scoreA + scoreB; i++) {
-      games.push({
-        gameNumber: i as 1 | 2 | 3,
-        winnerId: i <= scoreA ? match.teamA.id : match.teamB.id,
-        scoreA: i <= scoreA ? 15 : 8,
-        scoreB: i <= scoreA ? 8 : 15,
-        duration: '17:40',
-      });
-    }
-    const res = saveMatchResult(match.id, scoreA, scoreB, false, undefined, games);
-    setSavingMatchId(null);
-    if (res.success) {
-      notify('success', `Saved BO3 result: ${match.teamA.name} ${scoreA} - ${scoreB} ${match.teamB.name}`);
-      // Check if this match produced a contender for finals
-      if (match.stage === 'KNOCKOUT_STAGE') {
-        const winningTeamId = scoreA > scoreB ? match.teamA.id : match.teamB.id;
-        const currentContenders = Array.from(new Set([...contendersForFinals, winningTeamId]));
-        setContendersForFinals(currentContenders);
-      }
-    } else {
-      notify('error', res.error || 'Failed to save score.');
-    }
-  };
+  // Contenders for Finals: the knockout winners
+  const contendersForFinals = useMemo(() => getKnockoutWinnerIds(knockoutMatches), [knockoutMatches]);
 
   // PANEL 4: Double Elimination matches
   const doubleElimMatches = useMemo(() => {
@@ -579,28 +499,28 @@ export const AdminResultsView: React.FC = () => {
               num: '2',
               title: 'Group Stage',
               desc: '24 × BO1 Matches',
-              status: `${groupMatches.filter((m) => m.status === 'COMPLETED').length}/24 Done`,
+              status: `${groupMatches.filter(isFinished).length}/24 Done`,
             },
             {
               id: 'STEP_3_KNOCKOUT',
               num: '3',
               title: 'Knockout Stage',
               desc: '4 × BO3 Matches',
-              status: `${knockoutMatches.filter((m) => m.status === 'COMPLETED').length}/4 Done`,
+              status: `${knockoutMatches.filter(isFinished).length}/4 Done`,
             },
             {
               id: 'STEP_4_DOUBLE_ELIM',
               num: '4',
               title: 'Double Elimination',
               desc: '5 × BO3 Matches',
-              status: 'Contenders (4)',
+              status: `${doubleElimMatches.filter(isFinished).length}/5 Done`,
             },
             {
               id: 'STEP_5_GRAND_FINAL',
               num: '5',
               title: 'Grand Final',
               desc: '1 × BO5 Match',
-              status: grandFinalMatch.status === 'COMPLETED' ? 'Champion Crowned' : 'BO5 Climax',
+              status: isFinished(grandFinalMatch) ? 'Champion Crowned' : 'BO5 Climax',
             },
           ].map((step) => {
             const isActive = activeStep === step.id;
@@ -638,25 +558,6 @@ export const AdminResultsView: React.FC = () => {
           })}
         </div>
       </div>
-
-      {/* Notification Banner */}
-      {notification && (
-        <div
-          className={cn(
-            'p-4 rounded-xl text-xs font-semibold flex items-center gap-2.5 animate-in fade-in',
-            notification.type === 'success'
-              ? 'bg-emerald-950/40 border border-emerald-500/50 text-emerald-200'
-              : 'bg-red-950/40 border border-red-500/50 text-red-200'
-          )}
-        >
-          {notification.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          ) : (
-            <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
-          )}
-          <span>{notification.message}</span>
-        </div>
-      )}
 
       {/* =========================================================================
           PANEL 1 — GROUP ASSIGNMENT
@@ -1276,7 +1177,7 @@ export const AdminResultsView: React.FC = () => {
                           PUBLISHED
                         </span>
                       )}
-                      {match?.status === 'COMPLETED' && (
+                      {match && isFinished(match) && (
                         <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-bold">
                           {match.seriesScoreA} - {match.seriesScoreB}
                         </span>
@@ -1296,7 +1197,7 @@ export const AdminResultsView: React.FC = () => {
                         </span>
                       </div>
                       <span className="text-xs font-mono font-bold text-white/80 px-2">
-                        {match?.status === 'COMPLETED' ? match.seriesScoreA : '-'}
+                        {match && isFinished(match) ? match.seriesScoreA : '-'}
                       </span>
                     </div>
 
@@ -1310,7 +1211,7 @@ export const AdminResultsView: React.FC = () => {
                         </span>
                       </div>
                       <span className="text-xs font-mono font-bold text-white/80 px-2">
-                        {match?.status === 'COMPLETED' ? match.seriesScoreB : '-'}
+                        {match && isFinished(match) ? match.seriesScoreB : '-'}
                       </span>
                     </div>
                   </div>
@@ -1401,6 +1302,11 @@ export const AdminResultsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={async () => {
+                        // A finished match keeps its teams
+                        if (match && isFinished(match)) {
+                          await handlePublishMatch(match.id);
+                          return;
+                        }
                         // Always ensure knockout match has latest resolved teams, date, time & venue
                         const autoRes = assignKnockoutMatch(
                           pair.code as any,
@@ -1874,7 +1780,7 @@ export const AdminResultsView: React.FC = () => {
                       <label className="text-[#71717A] block mb-0.5">Date</label>
                       <input
                         type="date"
-                        value={(bMatch as any).date || '2026-10-01'}
+                        value={toDateInput(bMatch.date)}
                         onChange={(e) => {
                           updateMatchSchedule(bMatch.id, { date: e.target.value });
                         }}
@@ -1908,28 +1814,32 @@ export const AdminResultsView: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleSaveDoubleElimScore(bMatch, 2, 0)}
+                        disabled={savingMatchId === bMatch.id}
+                        onClick={() => handleSaveFinalsScore(bMatch, 2, 0)}
                         className="px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-[10px] font-bold text-white cursor-pointer"
                       >
                         2-0
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleSaveDoubleElimScore(bMatch, 2, 1)}
+                        disabled={savingMatchId === bMatch.id}
+                        onClick={() => handleSaveFinalsScore(bMatch, 2, 1)}
                         className="px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-[10px] font-bold text-white cursor-pointer"
                       >
                         2-1
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleSaveDoubleElimScore(bMatch, 1, 2)}
+                        disabled={savingMatchId === bMatch.id}
+                        onClick={() => handleSaveFinalsScore(bMatch, 1, 2)}
                         className="px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-[10px] font-bold text-white cursor-pointer"
                       >
                         1-2
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleSaveDoubleElimScore(bMatch, 0, 2)}
+                        disabled={savingMatchId === bMatch.id}
+                        onClick={() => handleSaveFinalsScore(bMatch, 0, 2)}
                         className="px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-[10px] font-bold text-white cursor-pointer"
                       >
                         0-2
@@ -2129,7 +2039,7 @@ export const AdminResultsView: React.FC = () => {
                 </label>
                 <input
                   type="date"
-                  value={(grandFinalMatch as any).date || '2026-10-03'}
+                  value={toDateInput(grandFinalMatch.date)}
                   onChange={(e) => {
                     updateMatchSchedule(grandFinalMatch.id, { date: e.target.value });
                   }}
@@ -2168,7 +2078,8 @@ export const AdminResultsView: React.FC = () => {
                   <button
                     key={`${sA}-${sB}`}
                     type="button"
-                    onClick={() => handleSaveGrandFinalScore(sA, sB)}
+                    disabled={savingMatchId === grandFinalMatch.id}
+                    onClick={() => handleSaveFinalsScore(grandFinalMatch, sA, sB)}
                     className="px-3.5 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-mono font-bold text-white transition-colors cursor-pointer"
                   >
                     {sA} - {sB}
@@ -2211,10 +2122,7 @@ export const AdminResultsView: React.FC = () => {
           match={selectedMatchForModal}
           isOpen={Boolean(selectedMatchForModal)}
           onClose={() => setSelectedMatchForModal(null)}
-          onUpdateMatch={(updated) => {
-            setSelectedMatchForModal(null);
-            notify('success', `Match ${updated.formattedMatchNumber} successfully updated.`);
-          }}
+          onUpdateMatch={() => setSelectedMatchForModal(null)}
         />
       )}
 

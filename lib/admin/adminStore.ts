@@ -39,6 +39,14 @@ import { DUMMY_TEAMS_15, seed15DummyTeamsToDatabase, LS_DB_VERSION_KEY } from '@
 import { getStoredMatches, saveStoredMatches, formatMatchDateDisplay, getRegisteredTournamentTeams } from '@/lib/tournament/store';
 import { calculateGroupStandings, calculateOverallStandings, calculateMatchPoints, generateKnockoutPairings } from '@/lib/tournament/scoring';
 import { OFFICIAL_TEAMS } from '@/lib/tournament/scheduleData';
+import { isFinished } from '@/lib/tournament/progress';
+import {
+  getKnockoutWinnerIds,
+  getPublishedStatus,
+  getScoreError,
+  getWalkoverScore,
+  SaveResultResponse,
+} from '@/lib/tournament/results';
 import {
   updateBracketWithMatchResult,
   getStoredBracketMatches,
@@ -51,7 +59,7 @@ import {
   computeDoubleEliminationBracket,
 } from '@/lib/tournament/bracketEngine';
 import { BracketTeamSlot } from '@/types/bracket';
-import { safeSetItem, safeGetItem } from '@/lib/storage/quotaManager';
+import { safeSetItem, safeGetItem, safeRemoveItem } from '@/lib/storage/quotaManager';
 
 
 export interface CreateMatchParams {
@@ -176,24 +184,6 @@ export function recordEmailLog(entry: Omit<EmailLogEntry, 'id' | 'sentAt'>): Ema
   writeToStorage(LS_EMAIL_OUTBOX_KEY, updated);
   notifyAdminStateChange();
   return newEmail;
-}
-
-/**
- * Standalone validation for BO3 matches (Requirement 14)
- * Valid series scores are strictly: 2-0, 2-1, 0-2, 1-2.
- */
-export function validateBO3Score(scoreA: number, scoreB: number): { valid: boolean; error?: string } {
-  const isValid =
-    (scoreA === 2 && (scoreB === 0 || scoreB === 1)) ||
-    (scoreB === 2 && (scoreA === 0 || scoreA === 1));
-
-  if (!isValid) {
-    return {
-      valid: false,
-      error: `Invalid BO3 series score (${scoreA}-${scoreB}). A Best-of-3 series must conclude at 2-0, 2-1, 0-2, or 1-2. Scores like 3-0, 2-2, or 1-1 are not permitted.`,
-    };
-  }
-  return { valid: true };
 }
 
 /**
@@ -383,7 +373,7 @@ export function useAdminStore() {
     }
     remoteAdminLogout(session?.token || null);
     if (typeof window !== 'undefined') {
-      localStorage.removeItem(LS_ADMIN_SESSION_KEY);
+      safeRemoveItem(LS_ADMIN_SESSION_KEY);
     }
     setSession(null);
     notifyAdminStateChange();
@@ -1240,7 +1230,7 @@ export function useAdminStore() {
 
   // ATOMIC MATCH RESULT UPDATE (Requirements 12, 13, 14, 15, 16, 17)
   const saveMatchResult = useCallback(
-    async (...args: any[]): Promise<{ success: boolean; error?: string }> => {
+    async (...args: any[]): Promise<SaveResultResponse> => {
       let params: {
         matchId: string;
         seriesScoreA: number;
@@ -1252,6 +1242,10 @@ export function useAdminStore() {
         games?: TournamentMatch['games'];
         notes?: string;
         isTiebreaker?: boolean;
+        /** false = save without emailing the captains */
+        sendEmails?: boolean;
+        /** Called as soon as the result is saved, before the emails go out */
+        onSaved?: (summary: string) => void;
       };
 
       if (typeof args[0] === 'string') {
@@ -1269,6 +1263,8 @@ export function useAdminStore() {
             games: opt.games,
             notes: opt.notes,
             isTiebreaker: opt.isTiebreaker,
+            sendEmails: opt.sendEmails,
+            onSaved: opt.onSaved,
           };
         } else {
           params = {
@@ -1296,428 +1292,255 @@ export function useAdminStore() {
           games: p.games,
           notes: p.notes,
           isTiebreaker: p.isTiebreaker,
+          sendEmails: p.sendEmails,
+          onSaved: p.onSaved,
         };
       }
 
-      let activeSession = session;
-      if (!activeSession) {
-        activeSession = readFromStorage<AdminSession | null>(LS_ADMIN_SESSION_KEY, null);
+      const activeSession = session || readFromStorage<AdminSession | null>(LS_ADMIN_SESSION_KEY, null);
+      if (!activeSession || activeSession.expiresAt < Date.now()) {
+        return { success: false, error: 'Not saved: your admin login has expired. Log in again and re-enter the result.' };
       }
-      if (!activeSession) {
-        activeSession = {
-          user: {
-            id: 'ADM-SYS',
-            name: 'Tournament Administrator',
-            email: 'infinitylanka.lk@gmail.com',
-            role: 'SUPER_ADMIN',
-          },
-          token: 'admin-auto-session',
-          expiresAt: new Date(Date.now() + 86400000).toISOString(),
+
+      // Emails both captains and reports who was and wasn't reached.
+      const emailCaptains = async (result: {
+        matchId: string;
+        stage: string;
+        date: string;
+        time?: string;
+        winner: { id?: string; name: string; tag?: string; logoUrl?: string };
+        loser: { id?: string; name: string; tag?: string; logoUrl?: string };
+        winnerScore: number;
+        loserScore: number;
+      }): Promise<{ emailsSent: number; emailProblems: string[] }> => {
+        if (params.sendEmails === false) return { emailsSent: 0, emailProblems: [] };
+        const { winner, loser } = result;
+
+        const sendOne = async (isWinner: boolean): Promise<string | null> => {
+          const team = isWinner ? winner : loser;
+          const opponent = isWinner ? loser : winner;
+          try {
+            const contact = findCaptainContactForTeam(team);
+            if (!contact.email) return `${team.name}: no captain email on file.`;
+            const score = isWinner
+              ? `${result.winnerScore} - ${result.loserScore}`
+              : `${result.loserScore} - ${result.winnerScore}`;
+            const email = (isWinner ? generateWinnerEmail : generateLoserEmail)({
+              captainName: contact.name,
+              captainEmail: contact.email,
+              teamName: team.name,
+              opponentName: opponent.name,
+              finalScore: score,
+              stage: result.stage,
+              date: result.date,
+              teamLogoUrl: contact.logoUrl || team.logoUrl,
+            });
+            const res = await dispatchEmailNotification({
+              to: contact.email,
+              subject: email.subject,
+              htmlContent: email.htmlContent,
+              textContent: email.textContent,
+              type: isWinner ? 'MATCH_WINNER' : 'MATCH_LOSER',
+              teamName: team.name,
+              registrationId: contact.registrationId,
+              captainName: contact.name,
+              // The admin pressed "save and email", so always send (also after a correction or a replay)
+              force: true,
+              eventId: `MATCH_RESULT:${result.matchId}:${contact.email}:${isWinner ? 'WINNER' : 'LOSER'}:${Date.now()}`,
+              matchDetails: {
+                matchId: result.matchId,
+                teamA: team.name,
+                teamB: opponent.name,
+                stageName: result.stage,
+                date: result.date,
+                time: result.time,
+              },
+            });
+            return res.success ? null : `${team.name}: ${res.error || 'email not sent.'}`;
+          } catch (e) {
+            console.warn('Result email error:', e);
+            return `${team.name}: email not sent.`;
+          }
         };
-      }
+
+        const outcomes = await Promise.all([sendOne(true), sendOne(false)]);
+        setEmailOutbox(readFromStorage<EmailLogEntry[]>(LS_EMAIL_OUTBOX_KEY, []));
+        return {
+          emailsSent: outcomes.filter((o) => o === null).length,
+          emailProblems: outcomes.filter((o): o is string => o !== null),
+        };
+      };
 
       const matches = getStoredMatches();
       const matchIndex = matches.findIndex((m) => m.id === params.matchId);
+
+      // FINALS: double elimination and Grand Final matches live in the bracket
       if (matchIndex === -1) {
-        // Check if this is a double elimination bracket match (UB-M1, UB-M2, UB-M3, LB-M4, LB-M5, GF-M6)
-        const bracketUpdated = updateBracketWithMatchResult(
-          params.matchId,
-          params.seriesScoreA,
-          params.seriesScoreB,
-          params.isWalkover,
-          params.walkoverWinnerId
-        );
-        if (bracketUpdated) {
-          recordAuditLog({
-            adminEmail: activeSession.user.email,
-            adminName: activeSession.user.name,
-            adminRole: activeSession.user.role,
-            action: params.isWalkover ? 'WALKOVER_DECLARED' : 'UPDATE_MATCH_RESULT',
-            target: `Bracket Match ${params.matchId}`,
-            oldResult: 'Pending',
-            newResult: params.isWalkover
-              ? `WALKOVER awarded to ${params.walkoverWinnerId || 'winner'}`
-              : `Series ${params.seriesScoreA}-${params.seriesScoreB}`,
-          });
+        const bMatch = getComputedBracketMatches()[params.matchId];
+        if (!bMatch) return { success: false, error: `Not saved: match ${params.matchId} was not found.` };
 
-          // Dispatch emails to team leaders for Double Elimination & Grand Final matches
-          try {
-            const storedBrackets = getComputedBracketMatches();
-            const bKey = Object.keys(storedBrackets).find(
-              (k) =>
-                k === params.matchId ||
-                storedBrackets[k].id === params.matchId ||
-                storedBrackets[k].matchNumber?.toString() === params.matchId ||
-                `match-${storedBrackets[k].matchNumber}` === params.matchId
-            );
-            const bMatch = bKey ? storedBrackets[bKey] : undefined;
-
-            if (bMatch && bMatch.teamA?.name && bMatch.teamB?.name) {
-              const winA = params.isWalkover
-                ? (params.walkoverWinnerId === bMatch.teamA.teamId || params.seriesScoreA > params.seriesScoreB)
-                : params.seriesScoreA > params.seriesScoreB;
-              const winnerSlot = winA ? bMatch.teamA : bMatch.teamB;
-              const loserSlot = winA ? bMatch.teamB : bMatch.teamA;
-              const winningScore = winA ? params.seriesScoreA : params.seriesScoreB;
-              const losingScore = winA ? params.seriesScoreB : params.seriesScoreA;
-
-              const winnerContact = findCaptainContactForTeam({
-                id: winnerSlot.teamId,
-                name: winnerSlot.name,
-                tag: winnerSlot.tag,
-                logoUrl: winnerSlot.logoUrl,
-              });
-              const loserContact = findCaptainContactForTeam({
-                id: loserSlot.teamId,
-                name: loserSlot.name,
-                tag: loserSlot.tag,
-                logoUrl: loserSlot.logoUrl,
-              });
-
-              const dateStr = bMatch.date || 'OCT 2026';
-              const stageLabel = bMatch.roundName || (bMatch.bracketType === 'GRAND_FINAL' ? 'Grand Final' : 'Double Elimination');
-              const effectiveVenue = (bMatch as any).venue && (bMatch as any).venue.trim() ? (bMatch as any).venue.trim() : 'Online / TBA';
-
-              if (winnerContact.email) {
-                const winnerEmail = generateWinnerEmail({
-                  captainName: winnerContact.name,
-                  captainEmail: winnerContact.email,
-                  teamName: winnerContact.teamName,
-                  opponentName: loserContact.teamName,
-                  finalScore: `${winningScore} - ${losingScore}`,
-                  stage: stageLabel,
-                  date: dateStr,
-                  teamLogoUrl: winnerContact.logoUrl,
-                });
-                try {
-                  await dispatchEmailNotification({
-                    to: winnerContact.email,
-                    subject: winnerEmail.subject,
-                    htmlContent: winnerEmail.htmlContent,
-                    textContent: winnerEmail.textContent,
-                    type: 'MATCH_WINNER',
-                    teamName: winnerContact.teamName,
-                    registrationId: winnerContact.registrationId,
-                    captainName: winnerContact.name,
-                    force: true,
-                    eventId: `MATCH_RESULT:${bMatch.id}:${winnerContact.email}:WINNER:${Date.now()}`,
-                    matchDetails: {
-                      matchId: bMatch.id,
-                      teamA: winnerContact.teamName,
-                      teamB: loserContact.teamName,
-                      stageName: stageLabel,
-                      date: dateStr,
-                      time: bMatch.time || '18:00',
-                      venue: effectiveVenue,
-                    },
-                  });
-                } catch (e) {
-                  console.warn('Bracket winner email dispatch error:', e);
-                }
-              }
-
-              if (loserContact.email) {
-                const loserEmail = generateLoserEmail({
-                  captainName: loserContact.name,
-                  captainEmail: loserContact.email,
-                  teamName: loserContact.teamName,
-                  opponentName: winnerContact.teamName,
-                  finalScore: `${losingScore} - ${winningScore}`,
-                  stage: stageLabel,
-                  date: dateStr,
-                  teamLogoUrl: loserContact.logoUrl,
-                });
-                try {
-                  await dispatchEmailNotification({
-                    to: loserContact.email,
-                    subject: loserEmail.subject,
-                    htmlContent: loserEmail.htmlContent,
-                    textContent: loserEmail.textContent,
-                    type: 'MATCH_LOSER',
-                    teamName: loserContact.teamName,
-                    registrationId: loserContact.registrationId,
-                    captainName: loserContact.name,
-                    force: true,
-                    eventId: `MATCH_RESULT:${bMatch.id}:${loserContact.email}:LOSER:${Date.now()}`,
-                    matchDetails: {
-                      matchId: bMatch.id,
-                      teamA: loserContact.teamName,
-                      teamB: winnerContact.teamName,
-                      stageName: stageLabel,
-                      date: dateStr,
-                      time: bMatch.time || '18:00',
-                      venue: effectiveVenue,
-                    },
-                  });
-                } catch (e) {
-                  console.warn('Bracket loser email dispatch error:', e);
-                }
-              }
-
-              setEmailOutbox(readFromStorage<EmailLogEntry[]>(LS_EMAIL_OUTBOX_KEY, []));
-
-              // Requirement 16: Admin notification on Double Elimination match result
-              if (bMatch.bracketType === 'UPPER' || bMatch.bracketType === 'LOWER') {
-                try {
-                  const adminAlert = generateAdminAlertEmail({
-                    subject: `Double Elimination Result: ${winnerSlot.name} defeated ${loserSlot.name} (${winningScore}-${losingScore})`,
-                    title: 'DOUBLE ELIMINATION MATCH RESULT COMPLETED',
-                    lines: [
-                      `Match: ${bMatch.formattedMatchNumber || bMatch.id}`,
-                      `Round: ${stageLabel}`,
-                      `Winner: ${winnerSlot.name} (${winningScore})`,
-                      `Loser: ${loserSlot.name} (${losingScore})`,
-                      `Score: ${winningScore} - ${losingScore}`,
-                      `Date: ${dateStr}`,
-                      `Recorded By: ${activeSession.user.name} (${activeSession.user.email})`,
-                    ],
-                  });
-                  dispatchEmailNotification({
-                    to: adminAlert.to,
-                    subject: adminAlert.subject,
-                    htmlContent: adminAlert.htmlContent,
-                    textContent: adminAlert.textContent,
-                    type: 'ADMIN_ALERT',
-                    teamName: `${winnerSlot.name} vs ${loserSlot.name}`,
-                    eventId: `MATCH_RESULT:${bMatch.id}:ADMIN`,
-                  }).catch((e) => console.warn('Admin bracket result alert dispatch error:', e));
-                } catch (adminResultErr) {
-                  console.warn('Admin bracket result notice error:', adminResultErr);
-                }
-              }
-            }
-          } catch (bracketMailErr) {
-            console.warn('Bracket email notification warning:', bracketMailErr);
-          }
-
-          return { success: true };
+        const { teamA, teamB } = bMatch;
+        if (!teamA?.isDetermined || !teamB?.isDetermined || !teamA.teamId || !teamB.teamId) {
+          return {
+            success: false,
+            error: `Not saved: both teams in ${bMatch.formattedMatchNumber} must be decided first. Finish the earlier matches or assign the matchups.`,
+          };
         }
-        return { success: false, error: `Match ${params.matchId} not found.` };
-      }
 
-      const currentMatch = matches[matchIndex];
-
-      // 1. MATCH FORMAT VALIDATION (Supports BO1, BO3, BO5, Tiebreakers)
-      if (!params.isWalkover) {
-        const format = currentMatch.format || 'BO3';
-        if (format === 'BO1') {
-          const isValidBO1 =
-            (params.seriesScoreA === 1 && params.seriesScoreB === 0) ||
-            (params.seriesScoreB === 1 && params.seriesScoreA === 0);
-          if (!isValidBO1) {
-            return {
-              success: false,
-              error: `Invalid BO1 series score (${params.seriesScoreA}-${params.seriesScoreB}). A BO1 match must be 1-0 or 0-1.`,
-            };
+        let [scoreA, scoreB] = [params.seriesScoreA, params.seriesScoreB];
+        if (params.isWalkover) {
+          if (params.walkoverWinnerId !== teamA.teamId && params.walkoverWinnerId !== teamB.teamId) {
+            return { success: false, error: 'Not saved: choose which team wins by walkover.' };
           }
-        } else if (format === 'BO5') {
-          const isValidBO5 =
-            (params.seriesScoreA === 3 && params.seriesScoreB < 3) ||
-            (params.seriesScoreB === 3 && params.seriesScoreA < 3);
-          if (!isValidBO5) {
-            return {
-              success: false,
-              error: `Invalid BO5 series score (${params.seriesScoreA}-${params.seriesScoreB}). A BO5 series must conclude at 3-0, 3-1, 3-2, 2-3, 1-3, or 0-3.`,
-            };
-          }
+          [scoreA, scoreB] = getWalkoverScore(bMatch.format, params.walkoverWinnerId === teamA.teamId);
         } else {
-          const val = validateBO3Score(params.seriesScoreA, params.seriesScoreB);
-          if (!val.valid) {
-            return { success: false, error: val.error };
-          }
-        }
-      }
-
-      // 2. WALKOVER RULE (Requirement 15)
-      // "Winner receives 2 points. Loser receives 0. No kills are added. Do not invent kills for a walkover."
-      let effectiveScoreA = params.seriesScoreA;
-      let effectiveScoreB = params.seriesScoreB;
-      let effectiveKillsA = params.totalKillsA;
-      let effectiveKillsB = params.totalKillsB;
-      let winnerId = currentMatch.winnerId;
-      let loserId = currentMatch.loserId;
-
-      if (params.isWalkover) {
-        if (!params.walkoverWinnerId) {
-          return { success: false, error: 'Please select which team is awarded the walkover victory.' };
-        }
-        winnerId = params.walkoverWinnerId;
-        loserId = winnerId === currentMatch.teamA.id ? currentMatch.teamB.id : currentMatch.teamA.id;
-
-        const isBO1 = currentMatch.format === 'BO1' || (currentMatch.stage === 'GROUP_STAGE' && currentMatch.format !== 'BO3' && currentMatch.format !== 'BO5');
-        const walkoverPoints = isBO1 ? 1 : 2;
-
-        if (winnerId === currentMatch.teamA.id) {
-          effectiveScoreA = walkoverPoints;
-          effectiveScoreB = 0;
-        } else {
-          effectiveScoreA = 0;
-          effectiveScoreB = walkoverPoints;
-        }
-        // Strict walkover rule: no kills added!
-        effectiveKillsA = 0;
-        effectiveKillsB = 0;
-      } else {
-        winnerId = effectiveScoreA > effectiveScoreB ? currentMatch.teamA.id : currentMatch.teamB.id;
-        loserId = winnerId === currentMatch.teamA.id ? currentMatch.teamB.id : currentMatch.teamA.id;
-      }
-
-      // 3. ATOMIC TRANSACTIONAL COMMIT (Requirement 17)
-      // Prepare the updated match object
-      const updatedMatch: TournamentMatch = {
-        ...currentMatch,
-        seriesScoreA: effectiveScoreA,
-        seriesScoreB: effectiveScoreB,
-        totalKillsA: effectiveKillsA,
-        totalKillsB: effectiveKillsB,
-        status: params.isWalkover ? 'WALKOVER' : 'COMPLETED',
-        isWalkover: params.isWalkover || false,
-        walkoverWinnerId: params.isWalkover ? winnerId : undefined,
-        winnerId,
-        loserId,
-        games: params.games || currentMatch.games,
-        notes: params.notes || currentMatch.notes,
-      };
-
-      try {
-        // A. Update matches collection
-        const nextMatches = [...matches];
-        nextMatches[matchIndex] = updatedMatch;
-        saveStoredMatches(nextMatches);
-
-        // B. Automatically update standings (Requirement 16)
-        // Group standings are computed dynamically by calculateGroupStandings from stored matches
-        try {
-          const activeTeams = getRegisteredTournamentTeams(true);
-          const squads = activeTeams.length > 0 ? activeTeams : OFFICIAL_TEAMS;
-          calculateGroupStandings(squads, nextMatches);
-          calculateOverallStandings(squads, nextMatches);
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('wow_standings_updated'));
-          }
-        } catch (stErr) {
-          console.warn('Standings dynamic update:', stErr);
+          const scoreError = getScoreError(bMatch.format, scoreA, scoreB);
+          if (scoreError) return { success: false, error: scoreError };
         }
 
-        // C. Automatically update double elimination bracket if applicable
+        const teamAWins = scoreA > scoreB;
+        const winner = teamAWins ? teamA : teamB;
+        const loser = teamAWins ? teamB : teamA;
         updateBracketWithMatchResult(
-          updatedMatch.id,
-          updatedMatch.seriesScoreA,
-          updatedMatch.seriesScoreB,
-          updatedMatch.isWalkover,
-          updatedMatch.winnerId
+          bMatch.id,
+          scoreA,
+          scoreB,
+          Boolean(params.isWalkover),
+          params.isWalkover ? winner.teamId : undefined
         );
 
-        // D. Automatic Match Result Emails to Captains (Section 5)
-        if (updatedMatch.status === 'COMPLETED' || updatedMatch.status === 'WALKOVER') {
-          try {
-            const isTeamAWinner = winnerId === currentMatch.teamA.id;
-            const winnerTeam = isTeamAWinner ? currentMatch.teamA : currentMatch.teamB;
-            const loserTeam = isTeamAWinner ? currentMatch.teamB : currentMatch.teamA;
-            const winningScore = isTeamAWinner ? effectiveScoreA : effectiveScoreB;
-            const losingScore = isTeamAWinner ? effectiveScoreB : effectiveScoreA;
-            const scoreStr = `${winningScore} - ${losingScore}`;
-            const dateStr = currentMatch.displayDate || currentMatch.date;
-
-            const winnerContact = findCaptainContactForTeam(winnerTeam);
-            const loserContact = findCaptainContactForTeam(loserTeam);
-
-            // Dispatch Winner Email
-            if (winnerContact.email) {
-              const winnerEmail = generateWinnerEmail({
-                captainName: winnerContact.name,
-                captainEmail: winnerContact.email,
-                teamName: winnerTeam.name,
-                opponentName: loserTeam.name,
-                finalScore: scoreStr,
-                stage: currentMatch.stageLabel || 'Whispers of War',
-                date: dateStr,
-                teamLogoUrl: winnerTeam.logoUrl,
-              });
-
-              dispatchEmailNotification({
-                to: winnerContact.email,
-                subject: winnerEmail.subject,
-                htmlContent: winnerEmail.htmlContent,
-                textContent: winnerEmail.textContent,
-                type: 'MATCH_WINNER',
-                teamName: winnerTeam.name,
-                registrationId: winnerContact.registrationId,
-                captainName: winnerContact.name,
-                eventId: `MATCH_RESULT:${currentMatch.id}:${winnerContact.email}:WINNER`,
-                matchDetails: {
-                  matchId: currentMatch.id,
-                  teamA: winnerTeam.name,
-                  teamB: loserTeam.name,
-                  stageName: currentMatch.stageLabel || 'Whispers of War',
-                  date: dateStr,
-                },
-              }).catch((e) => console.warn('Winner email dispatch error:', e));
-            }
-
-            // Dispatch Loser Email
-            if (loserContact.email) {
-              const loserEmail = generateLoserEmail({
-                captainName: loserContact.name,
-                captainEmail: loserContact.email,
-                teamName: loserTeam.name,
-                opponentName: winnerTeam.name,
-                finalScore: `${losingScore} - ${winningScore}`,
-                stage: currentMatch.stageLabel || 'Whispers of War',
-                date: dateStr,
-                teamLogoUrl: loserTeam.logoUrl,
-              });
-
-              dispatchEmailNotification({
-                to: loserContact.email,
-                subject: loserEmail.subject,
-                htmlContent: loserEmail.htmlContent,
-                textContent: loserEmail.textContent,
-                type: 'MATCH_LOSER',
-                teamName: loserTeam.name,
-                registrationId: loserContact.registrationId,
-                captainName: loserContact.name,
-                eventId: `MATCH_RESULT:${currentMatch.id}:${loserContact.email}:LOSER`,
-                matchDetails: {
-                  matchId: currentMatch.id,
-                  teamA: loserTeam.name,
-                  teamB: winnerTeam.name,
-                  stageName: currentMatch.stageLabel || 'Whispers of War',
-                  date: dateStr,
-                },
-              }).catch((e) => console.warn('Loser email dispatch error:', e));
-            }
-          } catch (mailDispatchErr) {
-            console.warn('Match completion email notification warning:', mailDispatchErr);
-          }
-        }
-
-        // E. Record Audit Log (Requirement 18)
-        const oldSummary = `Series: ${currentMatch.seriesScoreA}-${currentMatch.seriesScoreB}, Status: ${currentMatch.status}`;
-        const newSummary = params.isWalkover
-          ? `WALKOVER awarded to ${winnerId === currentMatch.teamA.id ? currentMatch.teamA.name : currentMatch.teamB.name} (2-0, 0 kills)`
-          : `Series: ${effectiveScoreA}-${effectiveScoreB}, Winner: ${winnerId === currentMatch.teamA.id ? currentMatch.teamA.name : currentMatch.teamB.name}, Kills: ${effectiveKillsA}-${effectiveKillsB}`;
-
+        const stage = bMatch.roundName || (bMatch.bracketType === 'GRAND_FINAL' ? 'Grand Final' : 'Double Elimination');
         recordAuditLog({
           adminEmail: activeSession.user.email,
           adminName: activeSession.user.name,
           adminRole: activeSession.user.role,
           action: params.isWalkover ? 'WALKOVER_DECLARED' : 'UPDATE_MATCH_RESULT',
-          target: `${currentMatch.formattedMatchNumber} (${currentMatch.teamA.tag} vs ${currentMatch.teamB.tag})`,
-          oldResult: oldSummary,
-          newResult: newSummary,
+          target: `${bMatch.formattedMatchNumber} (${teamA.name} vs ${teamB.name})`,
+          oldResult: `Series: ${bMatch.scoreA}-${bMatch.scoreB}, Status: ${bMatch.status}`,
+          newResult: `${params.isWalkover ? 'WALKOVER' : 'Series'}: ${scoreA}-${scoreB}, Winner: ${winner.name}`,
+        });
+        notifyAdminStateChange();
+
+        const summary = `${bMatch.formattedMatchNumber} saved: ${teamA.name} ${scoreA}-${scoreB} ${teamB.name}${params.isWalkover ? ' (walkover)' : ''}.`;
+        params.onSaved?.(summary);
+
+        const emails = await emailCaptains({
+          matchId: bMatch.id,
+          stage,
+          date: bMatch.date || '',
+          time: bMatch.time,
+          winner: { id: winner.teamId, name: winner.name, tag: winner.tag, logoUrl: winner.logoUrl },
+          loser: { id: loser.teamId, name: loser.name, tag: loser.tag, logoUrl: loser.logoUrl },
+          winnerScore: Math.max(scoreA, scoreB),
+          loserScore: Math.min(scoreA, scoreB),
         });
 
-        notifyAdminStateChange();
-        return { success: true };
-      } catch (err: unknown) {
-        // Atomic rollback safeguard
-        saveStoredMatches(matches); // Revert
-        const message = err instanceof Error ? err.message : 'Unknown database error';
-        return { success: false, error: `Atomic update failed: ${message}. Changes have been rolled back.` };
+        // Requirement 16: Admin notification on Double Elimination match result
+        if (params.sendEmails !== false && bMatch.bracketType !== 'GRAND_FINAL') {
+          try {
+            const adminAlert = generateAdminAlertEmail({
+              subject: `Double Elimination Result: ${winner.name} defeated ${loser.name} (${Math.max(scoreA, scoreB)}-${Math.min(scoreA, scoreB)})`,
+              title: 'DOUBLE ELIMINATION MATCH RESULT COMPLETED',
+              lines: [
+                `Match: ${bMatch.formattedMatchNumber}`,
+                `Round: ${stage}`,
+                `Winner: ${winner.name}`,
+                `Loser: ${loser.name}`,
+                `Score: ${Math.max(scoreA, scoreB)} - ${Math.min(scoreA, scoreB)}`,
+                `Date: ${bMatch.date}`,
+                `Recorded By: ${activeSession.user.name} (${activeSession.user.email})`,
+              ],
+            });
+            dispatchEmailNotification({
+              to: adminAlert.to,
+              subject: adminAlert.subject,
+              htmlContent: adminAlert.htmlContent,
+              textContent: adminAlert.textContent,
+              type: 'ADMIN_ALERT',
+              teamName: `${winner.name} vs ${loser.name}`,
+              eventId: `MATCH_RESULT:${bMatch.id}:ADMIN`,
+            }).catch((e) => console.warn('Admin bracket result alert dispatch error:', e));
+          } catch (e) {
+            console.warn('Admin bracket result notice error:', e);
+          }
+        }
+
+        return { success: true, summary, ...emails };
       }
+
+      // GROUP AND KNOCKOUT MATCHES
+      const currentMatch = matches[matchIndex];
+      const { teamA, teamB } = currentMatch;
+      const format = currentMatch.format || (currentMatch.stage === 'GROUP_STAGE' ? 'BO1' : 'BO3');
+      if (!teamA?.id || !teamB?.id) {
+        return { success: false, error: 'Not saved: both teams in this match must be decided first.' };
+      }
+
+      let [scoreA, scoreB] = [params.seriesScoreA, params.seriesScoreB];
+      if (params.isWalkover) {
+        if (params.walkoverWinnerId !== teamA.id && params.walkoverWinnerId !== teamB.id) {
+          return { success: false, error: 'Not saved: choose which team wins by walkover.' };
+        }
+        [scoreA, scoreB] = getWalkoverScore(format, params.walkoverWinnerId === teamA.id);
+      } else {
+        const scoreError = getScoreError(format, scoreA, scoreB);
+        if (scoreError) return { success: false, error: scoreError };
+      }
+
+      const winner = scoreA > scoreB ? teamA : teamB;
+      const loser = scoreA > scoreB ? teamB : teamA;
+      const updatedMatch: TournamentMatch = {
+        ...currentMatch,
+        seriesScoreA: scoreA,
+        seriesScoreB: scoreB,
+        // Walkovers never add kills
+        totalKillsA: params.isWalkover ? 0 : params.totalKillsA,
+        totalKillsB: params.isWalkover ? 0 : params.totalKillsB,
+        status: params.isWalkover ? 'WALKOVER' : 'COMPLETED',
+        isWalkover: Boolean(params.isWalkover),
+        walkoverWinnerId: params.isWalkover ? winner.id : undefined,
+        winnerId: winner.id,
+        loserId: loser.id,
+        isTiebreaker: params.isTiebreaker ?? currentMatch.isTiebreaker,
+        games: params.games || currentMatch.games,
+        notes: params.notes || currentMatch.notes,
+      };
+
+      const nextMatches = [...matches];
+      nextMatches[matchIndex] = updatedMatch;
+      saveStoredMatches(nextMatches);
+      // Standings are worked out from the saved matches
+      window.dispatchEvent(new CustomEvent('wow_standings_updated'));
+
+      recordAuditLog({
+        adminEmail: activeSession.user.email,
+        adminName: activeSession.user.name,
+        adminRole: activeSession.user.role,
+        action: params.isWalkover ? 'WALKOVER_DECLARED' : 'UPDATE_MATCH_RESULT',
+        target: `${currentMatch.formattedMatchNumber} (${teamA.tag} vs ${teamB.tag})`,
+        oldResult: `Series: ${currentMatch.seriesScoreA}-${currentMatch.seriesScoreB}, Status: ${currentMatch.status}`,
+        newResult: params.isWalkover
+          ? `WALKOVER awarded to ${winner.name} (${scoreA}-${scoreB}, 0 kills)`
+          : `Series: ${scoreA}-${scoreB}, Winner: ${winner.name}, Kills: ${updatedMatch.totalKillsA}-${updatedMatch.totalKillsB}`,
+      });
+      notifyAdminStateChange();
+
+      const summary = `${currentMatch.formattedMatchNumber} saved: ${teamA.name} ${scoreA}-${scoreB} ${teamB.name}${params.isWalkover ? ' (walkover)' : ''}.`;
+      params.onSaved?.(summary);
+
+      const emails = await emailCaptains({
+        matchId: currentMatch.id,
+        stage: currentMatch.stageLabel || 'Whispers of War',
+        date: currentMatch.displayDate || currentMatch.date,
+        time: currentMatch.time,
+        winner,
+        loser,
+        winnerScore: Math.max(scoreA, scoreB),
+        loserScore: Math.min(scoreA, scoreB),
+      });
+      return { success: true, summary, ...emails };
     },
-    [session]
+    [session, findCaptainContactForTeam]
   );
 
   /**
@@ -2840,11 +2663,11 @@ export function useAdminStore() {
 
     // 4. Clear manual standings overrides and contenders if any exist
     try {
-      localStorage.removeItem('wow_standings_manual_overrides');
-      localStorage.removeItem('wow_standings_overrides_v1');
-      localStorage.removeItem('wow_double_elim_seeds_v2');
-      localStorage.removeItem('wow_contenders_for_finals');
-      localStorage.removeItem('wow_tiebreak_resolutions');
+      safeRemoveItem('wow_standings_manual_overrides');
+      safeRemoveItem('wow_standings_overrides_v1');
+      safeRemoveItem('wow_double_elim_seeds_v2');
+      safeRemoveItem('wow_contenders_for_finals');
+      safeRemoveItem('wow_tiebreak_resolutions');
     } catch (e) {
       console.warn('Error clearing standings overrides:', e);
     }
@@ -2907,11 +2730,11 @@ export function useAdminStore() {
           window.dispatchEvent(new CustomEvent('wow_registrations_updated'));
         }
       }
-      localStorage.removeItem('wow_double_elim_seeds_v2');
-      localStorage.removeItem('wow_standings_overrides_v1');
-      localStorage.removeItem('wow_standings_manual_overrides');
-      localStorage.removeItem('wow_contenders_for_finals');
-      localStorage.removeItem('wow_tiebreak_resolutions');
+      safeRemoveItem('wow_double_elim_seeds_v2');
+      safeRemoveItem('wow_standings_overrides_v1');
+      safeRemoveItem('wow_standings_manual_overrides');
+      safeRemoveItem('wow_contenders_for_finals');
+      safeRemoveItem('wow_tiebreak_resolutions');
     } catch (e) {
       console.warn('Error clearing groups and contenders on remove all matches:', e);
     }
@@ -2978,11 +2801,11 @@ export function useAdminStore() {
     }
     saveStoredBracketMatches(cleanBracket);
     try {
-      localStorage.removeItem('wow_double_elim_seeds_v2');
-      localStorage.removeItem('wow_standings_overrides_v1');
-      localStorage.removeItem('wow_standings_manual_overrides');
-      localStorage.removeItem('wow_contenders_for_finals');
-      localStorage.removeItem('wow_tiebreak_resolutions');
+      safeRemoveItem('wow_double_elim_seeds_v2');
+      safeRemoveItem('wow_standings_overrides_v1');
+      safeRemoveItem('wow_standings_manual_overrides');
+      safeRemoveItem('wow_contenders_for_finals');
+      safeRemoveItem('wow_tiebreak_resolutions');
     } catch {
       // ignore
     }
@@ -3436,7 +3259,9 @@ export function useAdminStore() {
    * Publish match to public schedule & notify captains (Panel 2, 3, 4, 5)
    */
   const publishMatch = useCallback(
-    async (matchId: string): Promise<{ success: boolean; emailsSent?: number; error?: string }> => {
+    async (
+      matchId: string
+    ): Promise<{ success: boolean; emailsSent?: number; emailsRepeated?: number; emailProblems?: string[]; error?: string }> => {
       if (!session) return { success: false, error: 'Unauthorized: Please log in as an administrator.' };
       if (!hasPermission(session.user.role, 'SCHEDULE_MATCHES') && session.user.role !== 'SUPER_ADMIN') {
         return { success: false, error: 'Permission Denied: Only Super Admin can publish matches.' };
@@ -3522,6 +3347,16 @@ export function useAdminStore() {
         return found;
       };
 
+      // Counts what really happened to each captain email
+      let emailsSent = 0;
+      let emailsRepeated = 0;
+      const emailProblems: string[] = [];
+      const countEmail = (teamName: string, res: { success: boolean; deduplicated?: boolean; error?: string }) => {
+        if (!res.success) emailProblems.push(`${teamName}: ${res.error || 'email not sent.'}`);
+        else if (res.deduplicated) emailsRepeated++;
+        else emailsSent++;
+      };
+
       let matches = getStoredMatches();
       let matchIndex = matches.findIndex(
         (m) => m.id === matchId || m.formattedMatchNumber === matchId || `KNOCKOUT-${m.formattedMatchNumber}` === matchId
@@ -3584,9 +3419,10 @@ export function useAdminStore() {
 
           const bMatch = computed.allMatches[bKey];
 
-          const regA = findCaptain(bMatch.teamA);
-          const regB = findCaptain(bMatch.teamB);
-          let emailsSent = 0;
+          // A finished match is made public without "match scheduled" emails
+          const isDone = isFinished(bMatch);
+          const regA = isDone ? undefined : findCaptain(bMatch.teamA);
+          const regB = isDone ? undefined : findCaptain(bMatch.teamB);
 
           const isGrandFinal = bMatch.bracketType === 'GRAND_FINAL';
           const isDoubleElim = bMatch.bracketType === 'UPPER' || bMatch.bracketType === 'LOWER';
@@ -3631,11 +3467,10 @@ export function useAdminStore() {
                   venue: venueDisplay,
                 },
               });
-              if (resA.success || resA.status === 'SENT' || resA.status === 'QUEUED') {
-                emailsSent++;
-              }
+              countEmail(bMatch.teamA.name, resA);
             } catch (e) {
               console.warn('Failed to send playoff announcement to Team A captain:', e);
+              emailProblems.push('Team A: email not sent.');
             }
           }
 
@@ -3675,18 +3510,17 @@ export function useAdminStore() {
                   venue: venueDisplay,
                 },
               });
-              if (resB.success || resB.status === 'SENT' || resB.status === 'QUEUED') {
-                emailsSent++;
-              }
+              countEmail(bMatch.teamB.name, resB);
             } catch (e) {
               console.warn('Failed to send playoff announcement to Team B captain:', e);
+              emailProblems.push('Team B: email not sent.');
             }
           }
 
           setEmailOutbox(readFromStorage<EmailLogEntry[]>(LS_EMAIL_OUTBOX_KEY, []));
 
           // Requirement 16: Double Elimination & Grand Final Admin Notification on Match Publication
-          if (isDoubleElim || isGrandFinal) {
+          if ((isDoubleElim || isGrandFinal) && !isDone) {
             try {
               const adminAlert = generateAdminAlertEmail({
                 subject: isGrandFinal
@@ -3730,7 +3564,7 @@ export function useAdminStore() {
           });
 
           notifyAdminStateChange();
-          return { success: true, emailsSent };
+          return { success: true, emailsSent, emailsRepeated, emailProblems };
         }
 
         return { success: false, error: 'Match not found.' };
@@ -3781,13 +3615,12 @@ export function useAdminStore() {
       const updatedMatch: TournamentMatch = {
         ...match,
         isPublished: true,
-        status: match.status === 'UPCOMING' ? 'SCHEDULED' : match.status,
+        status: getPublishedStatus(match),
       };
 
       matches[matchIndex] = updatedMatch;
       saveStoredMatches(matches);
 
-      let emailsSent = 0;
 
       const stageDisplay =
         match.stage === 'KNOCKOUT_STAGE'
@@ -3805,7 +3638,8 @@ export function useAdminStore() {
 
       // Requirement 9: When a Group Stage match is published, DO NOT send an email notification.
       // Requirement 10: Starting from Knockout Stage, send captain notifications to both participating teams.
-      if (match.stage !== 'GROUP_STAGE') {
+      // A finished match is made public without "match scheduled" emails.
+      if (match.stage !== 'GROUP_STAGE' && !isFinished(updatedMatch)) {
         if (regA?.captainEmail) {
           try {
             const emailA = generateMatchScheduledEmail({
@@ -3821,7 +3655,7 @@ export function useAdminStore() {
               venue: match.venue || 'Infinity Esports Arena',
             });
 
-            await dispatchEmailNotification({
+            const resA = await dispatchEmailNotification({
               to: regA.captainEmail,
               subject: emailA.subject,
               htmlContent: emailA.htmlContent,
@@ -3829,7 +3663,8 @@ export function useAdminStore() {
               type: 'MATCH_SCHEDULED',
               teamName: match.teamA.name,
               registrationId: regA.registrationId,
-              eventId: `MATCH_PUBLISHED:${match.id}:${regA.captainEmail}`,
+              // A new date, time or opponent sends a fresh email; pressing Republish without a change doesn't
+              eventId: `MATCH_PUBLISHED:${match.id}:${regA.captainEmail}:${match.teamA.id}:${match.teamB.id}:${match.date}:${match.time}`,
               matchDetails: {
                 matchId: match.id,
                 teamA: match.teamA.name,
@@ -3842,9 +3677,10 @@ export function useAdminStore() {
                 venue: match.venue || 'Infinity Esports Arena',
               },
             });
-            emailsSent++;
+            countEmail(match.teamA.name, resA);
           } catch (e) {
             console.warn('Failed to send match email to Team A captain:', e);
+              emailProblems.push('Team A: email not sent.');
           }
         }
 
@@ -3863,7 +3699,7 @@ export function useAdminStore() {
               venue: match.venue || 'Infinity Esports Arena',
             });
 
-            await dispatchEmailNotification({
+            const resB = await dispatchEmailNotification({
               to: regB.captainEmail,
               subject: emailB.subject,
               htmlContent: emailB.htmlContent,
@@ -3871,7 +3707,8 @@ export function useAdminStore() {
               type: 'MATCH_SCHEDULED',
               teamName: match.teamB.name,
               registrationId: regB.registrationId,
-              eventId: `MATCH_PUBLISHED:${match.id}:${regB.captainEmail}`,
+              // A new date, time or opponent sends a fresh email; pressing Republish without a change doesn't
+              eventId: `MATCH_PUBLISHED:${match.id}:${regB.captainEmail}:${match.teamA.id}:${match.teamB.id}:${match.date}:${match.time}`,
               matchDetails: {
                 matchId: match.id,
                 teamA: match.teamA.name,
@@ -3884,11 +3721,15 @@ export function useAdminStore() {
                 venue: match.venue || 'Infinity Esports Arena',
               },
             });
-            emailsSent++;
+            countEmail(match.teamB.name, resB);
           } catch (e) {
             console.warn('Failed to send match email to Team B captain:', e);
+              emailProblems.push('Team B: email not sent.');
           }
         }
+
+        if (!regA?.captainEmail) emailProblems.push(`${match.teamA.name}: no captain email on file.`);
+        if (!regB?.captainEmail) emailProblems.push(`${match.teamB.name}: no captain email on file.`);
 
         // Dispatch Admin Match Publish Alert (For Knockout Stage only, NEVER for Group Stage)
         try {
@@ -3929,7 +3770,7 @@ export function useAdminStore() {
       });
 
       notifyAdminStateChange();
-      return { success: true, emailsSent };
+      return { success: true, emailsSent, emailsRepeated, emailProblems };
     },
     [session, recordEmailLog, recordAuditLog, assignKnockoutMatch]
   );
@@ -4153,7 +3994,7 @@ export function useAdminStore() {
           targets = approved.filter((r) => r.group === 'D');
           break;
         case 'CONTENDERS':
-          targets = approved.filter((r) => r.isContenderForFinals);
+          targets = approved.filter((r) => getKnockoutWinnerIds(getStoredMatches()).includes(r.registrationId));
           break;
         case 'CUSTOM':
           if (params.teamIds?.length) {

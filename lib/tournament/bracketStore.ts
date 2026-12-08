@@ -15,7 +15,8 @@ import {
   INITIAL_FINAL_FOUR_SEEDS,
 } from './bracketEngine';
 import { useTournamentData } from './store';
-import { safeSetItem, safeGetItem } from '@/lib/storage/quotaManager';
+import { getKnockoutWinnerIds } from './results';
+import { safeSetItem, safeGetItem, safeRemoveItem } from '@/lib/storage/quotaManager';
 
 const LOCAL_STORAGE_BRACKET_KEY = 'wow_double_elim_matches_v2';
 const LOCAL_STORAGE_SEEDS_KEY = 'wow_double_elim_seeds_v2';
@@ -194,7 +195,7 @@ export function useDoubleEliminationBracket() {
       if (teamId) {
         safeSetItem(LOCAL_STORAGE_TOP_SEED_OVERRIDE_KEY, teamId);
       } else {
-        localStorage.removeItem(LOCAL_STORAGE_TOP_SEED_OVERRIDE_KEY);
+        safeRemoveItem(LOCAL_STORAGE_TOP_SEED_OVERRIDE_KEY);
       }
       window.dispatchEvent(new CustomEvent(TOP_SEED_UPDATE_EVENT, { detail: teamId }));
     }
@@ -446,6 +447,10 @@ export function useDoubleEliminationBracket() {
   // Top Seed chooses opponent for UB-01; remaining 2 contenders form UB-02.
   const configureDoubleElimMatchups = useCallback(
     (topSeedTeamId: string, opponentTeamId: string): { success: boolean; error?: string } => {
+      const decided = getKnockoutWinnerIds(tournamentMatches).length;
+      if (decided < 4) {
+        return { success: false, error: `Finish the Knockout Stage first: ${decided} of 4 matches have a result.` };
+      }
       const topSeed = knockoutSeeds.find((c) => c.teamId === topSeedTeamId);
       const opponent = knockoutSeeds.find((c) => c.teamId === opponentTeamId);
       const remaining = knockoutSeeds.filter(
@@ -520,12 +525,12 @@ export function useDoubleEliminationBracket() {
 
       return { success: true };
     },
-    [knockoutSeeds]
+    [knockoutSeeds, tournamentMatches]
   );
 
   const resetDoubleElimMatchups = useCallback(() => {
     try {
-      localStorage.removeItem(LOCAL_STORAGE_SEEDS_KEY);
+      safeRemoveItem(LOCAL_STORAGE_SEEDS_KEY);
     } catch {
       // ignore
     }
@@ -675,10 +680,11 @@ export function useDoubleEliminationBracket() {
 
   // Reset all bracket results back to initial unplayed state
   const resetBracket = useCallback(() => {
-    const defaults = createDefaultBracketMatches(activeSeeds);
+    // Read the matchups fresh: a tournament reset clears them just before calling this
+    const defaults = createDefaultBracketMatches(getActiveBracketSeeds());
     setMatches(defaults);
     saveStoredBracketMatches(defaults);
-  }, [activeSeeds]);
+  }, []);
 
   // Quick preset loader (e.g. testing prompt example where Crimson Shogunate beats BADASS 2-0)
   const loadScenario = useCallback(

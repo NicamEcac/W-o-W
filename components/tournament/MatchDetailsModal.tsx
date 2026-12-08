@@ -34,6 +34,8 @@ import {
 } from 'lucide-react';
 import { calculateMatchPoints } from '@/lib/tournament/scoring';
 import { OFFICIAL_TEAMS } from '@/lib/tournament/scheduleData';
+import { describeSave, getValidScores, getWalkoverScore, isBracketMatchId } from '@/lib/tournament/results';
+import { showToast } from '@/lib/toast';
 import { useAdminStore } from '@/lib/admin/adminStore';
 import { cn } from '@/lib/utils';
 
@@ -57,7 +59,7 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
     unpublishMatch,
     duplicateMatch,
     moveMatchStage,
-    updateMatchDetails,
+    updateMatchSchedule,
     changeMatchTeams,
     registrations,
   } = useAdminStore();
@@ -87,6 +89,9 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
 
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [savePhase, setSavePhase] = useState<'SAVING' | 'EMAILING'>('SAVING');
+  const [sendEmails, setSendEmails] = useState(true);
+  const [resultError, setResultError] = useState<string | null>(null);
 
   // Sync state when match prop changes
   useEffect(() => {
@@ -109,6 +114,8 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
       setShowResultEntry(false);
       setShowDeleteConfirm(false);
       setFeedbackMsg(null);
+      setResultError(null);
+      setSendEmails(true);
     }
   }, [match]);
 
@@ -178,85 +185,97 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
       : match.teamB
     : null;
 
-  // Handle saving match result (Requirement 4 & 5)
+  // Finals matches are stored in the bracket: they have no kill totals and can't be moved, copied or deleted
+  const isBracketMatch = isBracketMatchId(match.id);
+  const format = match.format || (match.stage === 'GROUP_STAGE' ? 'BO1' : 'BO3');
+  const validScores = getValidScores(format);
+  const hasScore = validScores.some(([a, b]) => a === scoreA && b === scoreB);
+
+  // Save the result, then report exactly what was saved and who was emailed
   const handleSaveResult = async () => {
-    setIsSubmitting(true);
+    setResultError(null);
     setFeedbackMsg(null);
-
-    const decidedWinner = isWalkover
-      ? winnerTeamId || match.teamA.id
-      : scoreA > scoreB
-      ? match.teamA.id
-      : scoreB > scoreA
-      ? match.teamB.id
-      : winnerTeamId || match.teamA.id;
-
-    const games: GameScore[] = isWalkover
-      ? []
-      : [
-          {
-            gameNumber: 1,
-            scoreA: killsA,
-            scoreB: killsB,
-            winnerId: decidedWinner,
-            duration: '15:00',
-          },
-        ];
-
-    const res = saveMatchResult(match.id, {
-      scoreA,
-      scoreB,
-      winnerId: decidedWinner,
-      isWalkover,
-      walkoverWinnerId: isWalkover ? decidedWinner : undefined,
-      totalKillsA: isWalkover ? 0 : killsA,
-      totalKillsB: isWalkover ? 0 : killsB,
-      games,
-      isTiebreaker,
-      notes: isWalkover
-        ? `Walkover awarded to ${decidedWinner === match.teamA.id ? match.teamA.name : match.teamB.name}`
-        : match.notes,
-    });
-
-    if (res.success) {
-      setFeedbackMsg({
-        type: 'success',
-        text: 'Match marked as Completed! Results, standings, and winner/loser emails dispatched.',
-      });
-      setShowResultEntry(false);
-      if (onUpdateMatch) {
-        onUpdateMatch({
-          ...match,
-          seriesScoreA: scoreA,
-          seriesScoreB: scoreB,
-          status: isWalkover ? 'WALKOVER' : 'COMPLETED',
-          winnerId: decidedWinner,
-          loserId: decidedWinner === match.teamA.id ? match.teamB.id : match.teamA.id,
-          totalKillsA: isWalkover ? 0 : killsA,
-          totalKillsB: isWalkover ? 0 : killsB,
-          isWalkover,
-          isTiebreaker,
-        });
-      }
-    } else {
-      setFeedbackMsg({ type: 'error', text: res.error || 'Failed to save match result.' });
+    if (!isWalkover && !hasScore) {
+      const message = 'Choose the final score first.';
+      setResultError(message);
+      showToast('error', message);
+      return;
     }
-    setIsSubmitting(false);
+
+    const winnerId = isWalkover ? winnerTeamId || match.teamA.id : scoreA > scoreB ? match.teamA.id : match.teamB.id;
+    const [finalA, finalB] = isWalkover
+      ? getWalkoverScore(format, winnerId === match.teamA.id)
+      : [scoreA, scoreB];
+    const totalKillsA = isWalkover ? 0 : killsA;
+    const totalKillsB = isWalkover ? 0 : killsB;
+
+    setSavePhase('SAVING');
+    setIsSubmitting(true);
+    try {
+      const res = await saveMatchResult(match.id, {
+        scoreA: finalA,
+        scoreB: finalB,
+        isWalkover,
+        walkoverWinnerId: isWalkover ? winnerId : undefined,
+        totalKillsA,
+        totalKillsB,
+        games: isWalkover
+          ? []
+          : [{ gameNumber: 1, scoreA: killsA, scoreB: killsB, winnerId, duration: '15:00' } as GameScore],
+        isTiebreaker,
+        notes: isWalkover
+          ? `Walkover awarded to ${winnerId === match.teamA.id ? match.teamA.name : match.teamB.name}`
+          : match.notes,
+        sendEmails,
+        onSaved: (summary: string) => {
+          if (!sendEmails) return;
+          setSavePhase('EMAILING');
+          showToast('info', `${summary} Sending result emails...`);
+        },
+      });
+
+      const { type, message } = describeSave(res);
+      showToast(type, message);
+      if (!res.success) {
+        setResultError(message);
+        return;
+      }
+      setShowResultEntry(false);
+      onUpdateMatch?.({
+        ...match,
+        seriesScoreA: finalA,
+        seriesScoreB: finalB,
+        status: isWalkover ? 'WALKOVER' : 'COMPLETED',
+        winnerId,
+        loserId: winnerId === match.teamA.id ? match.teamB.id : match.teamA.id,
+        totalKillsA,
+        totalKillsB,
+        isWalkover,
+        walkoverWinnerId: isWalkover ? winnerId : undefined,
+        isTiebreaker,
+      });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Something went wrong while saving the result.';
+      setResultError(message);
+      showToast('error', message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const showError = (text: string) => {
+    setFeedbackMsg({ type: 'error', text });
+    showToast('error', text);
   };
 
   // Super Admin: Update match schedule details
   const handleUpdateSchedule = () => {
-    const res = updateMatchDetails(match.id, {
-      date: editDate,
-      displayDate: editDate ? new Date(editDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase() : match.displayDate,
-      time: editTime,
-      venue: editVenue,
-    });
+    const res = updateMatchSchedule(match.id, { date: editDate, time: editTime });
     if (res.success) {
-      setFeedbackMsg({ type: 'success', text: 'Match schedule updated successfully.' });
+      showToast('success', 'Match date and time saved.');
       if (onUpdateMatch && res.match) onUpdateMatch(res.match);
     } else {
-      setFeedbackMsg({ type: 'error', text: res.error || 'Failed to update match schedule.' });
+      showError(res.error || 'Failed to update match schedule.');
     }
   };
 
@@ -264,10 +283,10 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
   const handleUnpublish = () => {
     const res = unpublishMatch(match.id);
     if (res.success) {
-      setFeedbackMsg({ type: 'success', text: 'Match unpublished and reverted to DRAFT.' });
+      showToast('success', 'Match unpublished. Visitors can no longer see it.');
       if (onUpdateMatch) onUpdateMatch({ ...match, isPublished: false, status: 'DRAFT' });
     } else {
-      setFeedbackMsg({ type: 'error', text: res.error || 'Failed to unpublish match.' });
+      showError(res.error || 'Failed to unpublish match.');
     }
   };
 
@@ -275,9 +294,9 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
   const handleDuplicate = () => {
     const res = duplicateMatch(match.id);
     if (res.success) {
-      setFeedbackMsg({ type: 'success', text: `Match duplicated as ${res.match?.formattedMatchNumber}!` });
+      showToast('success', `Match duplicated as ${res.match?.formattedMatchNumber}.`);
     } else {
-      setFeedbackMsg({ type: 'error', text: res.error || 'Failed to duplicate match.' });
+      showError(res.error || 'Failed to duplicate match.');
     }
   };
 
@@ -285,32 +304,32 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
   const handleMoveStage = (newStage: TournamentStage) => {
     const res = moveMatchStage(match.id, newStage);
     if (res.success) {
-      setFeedbackMsg({ type: 'success', text: `Moved match to ${newStage}` });
+      showToast('success', 'Match moved to the new stage.');
       if (onUpdateMatch) onUpdateMatch({ ...match, stage: newStage });
     } else {
-      setFeedbackMsg({ type: 'error', text: res.error || 'Failed to move match stage.' });
+      showError(res.error || 'Failed to move match stage.');
     }
   };
 
   // Super Admin: Update Playing Squads
   const handleUpdateTeams = () => {
     if (!isSuperAdmin) {
-      setFeedbackMsg({ type: 'error', text: 'Permission Denied: Only Super Admin can change playing squads.' });
+      showError('Permission Denied: Only Super Admin can change playing squads.');
       return;
     }
     if (!editTeamAId || !editTeamBId) {
-      setFeedbackMsg({ type: 'error', text: 'Please select both Team A and Team B.' });
+      showError('Please select both Team A and Team B.');
       return;
     }
     if (editTeamAId === editTeamBId) {
-      setFeedbackMsg({ type: 'error', text: 'Team A and Team B cannot be the same squad.' });
+      showError('Team A and Team B cannot be the same squad.');
       return;
     }
     setIsUpdatingTeams(true);
     const res = changeMatchTeams(match.id, editTeamAId, editTeamBId);
     setIsUpdatingTeams(false);
     if (res.success) {
-      setFeedbackMsg({ type: 'success', text: 'Playing squads updated successfully!' });
+      showToast('success', 'Teams updated.');
       const tA = availableSquads.find((s) => s.id === editTeamAId);
       const tB = availableSquads.find((s) => s.id === editTeamBId);
       if (tA && tB && onUpdateMatch) {
@@ -321,21 +340,22 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
         });
       }
     } else {
-      setFeedbackMsg({ type: 'error', text: res.error || 'Failed to update squads.' });
+      showError(res.error || 'Failed to update squads.');
     }
   };
 
   // Super Admin: Delete Match (Confirmation Required)
   const handleDeleteMatch = () => {
     if (!isSuperAdmin) {
-      setFeedbackMsg({ type: 'error', text: 'Permission Denied: Match Admins cannot delete matches. Only Super Admin can delete.' });
+      showError('Permission Denied: Match Admins cannot delete matches. Only Super Admin can delete.');
       return;
     }
     const res = deleteMatch(match.id);
     if (res.success) {
+      showToast('success', 'Match deleted.');
       onClose();
     } else {
-      setFeedbackMsg({ type: 'error', text: res.error || 'Failed to delete match.' });
+      showError(res.error || 'Failed to delete match.');
       setShowDeleteConfirm(false);
     }
   };
@@ -648,121 +668,114 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
                   </button>
                 </div>
 
-                {/* Score and Kill inputs */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Team A Result */}
-                  <div className="p-3.5 rounded-xl bg-[#141414] border border-white/[0.06] space-y-3">
-                    <span className="text-xs font-bold text-white block">{match.teamA.name}</span>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-[10px] text-[#71717A] uppercase font-bold block mb-1">
-                          Series Score
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={3}
-                          value={scoreA}
-                          onChange={(e) => setScoreA(parseInt(e.target.value, 10) || 0)}
-                          className="w-full h-9 rounded-lg bg-[#1C1C1E] border border-white/10 text-white text-center font-bold text-sm"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-[#71717A] uppercase font-bold block mb-1">
-                          Total Kills
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={killsA}
-                          onChange={(e) => setKillsA(parseInt(e.target.value, 10) || 0)}
-                          disabled={isWalkover}
-                          className="w-full h-9 rounded-lg bg-[#1C1C1E] border border-white/10 text-white text-center font-bold text-sm disabled:opacity-40"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Team B Result */}
-                  <div className="p-3.5 rounded-xl bg-[#141414] border border-white/[0.06] space-y-3">
-                    <span className="text-xs font-bold text-white block">{match.teamB.name}</span>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-[10px] text-[#71717A] uppercase font-bold block mb-1">
-                          Series Score
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={3}
-                          value={scoreB}
-                          onChange={(e) => setScoreB(parseInt(e.target.value, 10) || 0)}
-                          className="w-full h-9 rounded-lg bg-[#1C1C1E] border border-white/10 text-white text-center font-bold text-sm"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-[#71717A] uppercase font-bold block mb-1">
-                          Total Kills
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={killsB}
-                          onChange={(e) => setKillsB(parseInt(e.target.value, 10) || 0)}
-                          disabled={isWalkover}
-                          className="w-full h-9 rounded-lg bg-[#1C1C1E] border border-white/10 text-white text-center font-bold text-sm disabled:opacity-40"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Winner selection & Options */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                {/* Final score: only scores this format can end on */}
+                {!isWalkover && (
                   <div>
-                    <label className="text-[10px] text-[#71717A] uppercase font-bold block mb-1">
-                      Designated Winner
-                    </label>
-                    <select
-                      value={winnerTeamId || (scoreA > scoreB ? match.teamA.id : match.teamB.id)}
-                      onChange={(e) => setWinnerTeamId(e.target.value)}
-                      className="w-full h-9 px-3 rounded-lg bg-[#141414] border border-white/10 text-white text-xs font-bold"
-                    >
-                      <option value={match.teamA.id}>{match.teamA.name} (Team A)</option>
-                      <option value={match.teamB.id}>{match.teamB.name} (Team B)</option>
-                    </select>
+                    <span className="text-xs font-bold text-white block mb-2">
+                      Final score <span className="text-[#A1A1AA] font-semibold">(best of {format.replace('BO', '')})</span>
+                    </span>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[match.teamA, match.teamB].map((team, side) => (
+                        <div key={team.id} className="space-y-2 min-w-0">
+                          <span className="text-[11px] text-[#A1A1AA] font-semibold block truncate">{team.name} wins</span>
+                          {validScores
+                            .filter(([a, b]) => (side === 0 ? a > b : b > a))
+                            .sort((x, y) => Math.min(...x) - Math.min(...y))
+                            .map(([a, b]) => {
+                              const isChosen = scoreA === a && scoreB === b;
+                              return (
+                                <button
+                                  key={`${a}-${b}`}
+                                  type="button"
+                                  data-score={`${a}-${b}`}
+                                  aria-pressed={isChosen}
+                                  disabled={isSubmitting}
+                                  onClick={() => {
+                                    setScoreA(a);
+                                    setScoreB(b);
+                                    setResultError(null);
+                                  }}
+                                  className={cn(
+                                    'w-full h-11 rounded-lg border font-mono font-black text-base transition-colors',
+                                    isChosen
+                                      ? 'bg-[#C1121F] border-[#E63946] text-white'
+                                      : 'bg-[#1C1C1E] border-white/10 text-[#D4D4D8] hover:border-white/40'
+                                  )}
+                                >
+                                  {a} - {b}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      ))}
+                    </div>
                   </div>
+                )}
 
-                  <div className="flex items-center gap-4 pt-4 sm:pt-0">
-                    <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-white">
-                      <input
-                        type="checkbox"
-                        checked={isWalkover}
-                        onChange={(e) => {
-                          setIsWalkover(e.target.checked);
-                          if (e.target.checked) {
-                            setScoreA(2);
-                            setScoreB(0);
-                            setKillsA(0);
-                            setKillsB(0);
-                          }
-                        }}
-                        className="rounded border-white/20 text-[#E63946] focus:ring-0"
-                      />
-                      <span>Walkover</span>
-                    </label>
+                {/* Kills */}
+                {!isWalkover && !isBracketMatch && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { team: match.teamA, kills: killsA, setKills: setKillsA },
+                      { team: match.teamB, kills: killsB, setKills: setKillsB },
+                    ].map(({ team, kills, setKills }) => (
+                      <label key={team.id} className="block min-w-0">
+                        <span className="text-[11px] text-[#A1A1AA] font-semibold block mb-1 truncate">{team.name} total kills</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={kills}
+                          onChange={(e) => setKills(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                          className="w-full h-10 rounded-lg bg-[#1C1C1E] border border-white/10 text-white text-center font-bold text-sm"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                )}
 
-                    <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-white">
-                      <input
-                        type="checkbox"
-                        checked={isTiebreaker}
-                        onChange={(e) => setIsTiebreaker(e.target.checked)}
-                        className="rounded border-white/20 text-[#E63946] focus:ring-0"
-                      />
+                {/* Walkover winner */}
+                {isWalkover && (
+                  <label className="block">
+                    <span className="text-xs font-bold text-white block mb-1">Which team wins by walkover?</span>
+                    <select
+                      id="walkover-winner"
+                      value={winnerTeamId || match.teamA.id}
+                      onChange={(e) => setWinnerTeamId(e.target.value)}
+                      className="w-full h-10 px-3 rounded-lg bg-[#141414] border border-white/10 text-white text-xs font-bold"
+                    >
+                      <option value={match.teamA.id}>{match.teamA.name}</option>
+                      <option value={match.teamB.id}>{match.teamB.name}</option>
+                    </select>
+                  </label>
+                )}
+
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold text-white">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="result-walkover" checked={isWalkover} onChange={(e) => setIsWalkover(e.target.checked)} />
+                    <span>Walkover</span>
+                  </label>
+                  {match.stage === 'GROUP_STAGE' && (
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" checked={isTiebreaker} onChange={(e) => setIsTiebreaker(e.target.checked)} />
                       <span>Tiebreaker</span>
                     </label>
-                  </div>
+                  )}
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="result-send-emails" checked={sendEmails} onChange={(e) => setSendEmails(e.target.checked)} />
+                    <span>Email both captains</span>
+                  </label>
                 </div>
+
+                {resultError && (
+                  <div
+                    id="result-error"
+                    role="alert"
+                    className="p-3 rounded-xl border border-[#E63946] bg-red-950/40 text-red-200 text-xs font-semibold flex items-start gap-2"
+                  >
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>{resultError}</span>
+                  </div>
+                )}
 
                 {/* Submit button */}
                 <button
@@ -773,7 +786,15 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
                   className="w-full py-3 px-4 rounded-xl bg-[#C1121F] hover:bg-[#D90429] text-white font-display font-bold uppercase tracking-wider text-xs transition-colors flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(193,18,31,0.5)]"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>{isSubmitting ? 'Saving & Updating Brackets...' : 'Save Result & Dispatch Captain Emails'}</span>
+                  <span>
+                    {isSubmitting
+                      ? savePhase === 'EMAILING'
+                        ? 'Saved. Sending emails...'
+                        : 'Saving...'
+                      : sendEmails
+                      ? 'Save Result & Email Captains'
+                      : 'Save Result'}
+                  </span>
                 </button>
               </div>
             )}
@@ -835,7 +856,7 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
                     </div>
 
                     {/* Edit Playing Squads (Super Admin) */}
-                    <div className="pt-3 border-t border-white/[0.06] space-y-3">
+                    <div hidden={isBracketMatch} className="pt-3 border-t border-white/[0.06] space-y-3">
                       <div className="flex items-center gap-2 text-amber-400 font-bold text-xs uppercase tracking-wider">
                         <Users className="w-4 h-4" />
                         <span>Edit Playing Squads (Super Admin Authority)</span>
@@ -887,7 +908,7 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
                     </div>
 
                     {/* Stage Relocation */}
-                    <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-3">
+                    <div hidden={isBracketMatch} className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-3">
                       <span className="text-[11px] font-bold text-[#A1A1AA]">Move Match Stage:</span>
                       <div className="flex items-center gap-2">
                         <select
@@ -926,6 +947,7 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
                         )}
                         <button
                           type="button"
+                          hidden={isBracketMatch}
                           onClick={handleDuplicate}
                           className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-white transition-colors flex items-center gap-1.5"
                         >
@@ -935,7 +957,7 @@ export const MatchDetailsModal: React.FC<MatchDetailsModalProps> = ({
                       </div>
 
                       {/* Delete Match Button (Super Admin Only) */}
-                      {!showDeleteConfirm ? (
+                      {isBracketMatch ? null : !showDeleteConfirm ? (
                         <button
                           type="button"
                           onClick={() => setShowDeleteConfirm(true)}

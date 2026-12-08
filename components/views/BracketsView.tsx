@@ -17,6 +17,8 @@ import { BracketScoreModal } from '@/components/brackets/BracketScoreModal';
 import { BracketMatch } from '@/types/bracket';
 import { useTournamentData } from '@/lib/tournament/store';
 import { useAdminStore } from '@/lib/admin/adminStore';
+import { saveBracketScore } from '@/lib/admin/bracketResult';
+import { publishWithNotice } from '@/lib/admin/publishNotice';
 import { useDoubleEliminationBracket } from '@/lib/tournament/bracketStore';
 import {
   Swords,
@@ -63,11 +65,8 @@ export const BracketsView: React.FC = () => {
   const handlePublishKnockout = async (code: string) => {
     if (!isAdmin) return;
     setPublishingKnockoutCode(code);
-    try {
-      await publishMatch(`KNOCKOUT-${code}`);
-    } finally {
-      setPublishingKnockoutCode(null);
-    }
+    await publishWithNotice(publishMatch, `KNOCKOUT-${code}`);
+    setPublishingKnockoutCode(null);
   };
 
   const [activeStageTab, setActiveStageTab] = useState<BracketStageTab>(() => {
@@ -1062,7 +1061,7 @@ export const BracketsView: React.FC = () => {
                 <GrandFinalCard
                   match={grandFinalMatch}
                   onOpenScoreModal={isAdmin ? handleOpenScoreModal : undefined}
-                  onPublishMatch={isAdmin ? (id) => publishMatch(id) : undefined}
+                  onPublishMatch={isAdmin ? (id) => publishWithNotice(publishMatch, id) : undefined}
                 />
               </div>
             )}
@@ -1093,8 +1092,7 @@ export const BracketsView: React.FC = () => {
             }}
             match={selectedBracketMatch}
             onSaveResult={(matchId, scoreA, scoreB, status, isWalkover, walkoverWinnerId) => {
-              updateMatchScore(matchId, scoreA, scoreB, status, isWalkover, walkoverWinnerId);
-              saveMatchResult(matchId, scoreA, scoreB, isWalkover, walkoverWinnerId);
+              saveBracketScore({ updateMatchScore, saveMatchResult }, matchId, scoreA, scoreB, status, isWalkover, walkoverWinnerId);
               setIsScoreModalOpen(false);
               setSelectedBracketMatch(null);
             }}

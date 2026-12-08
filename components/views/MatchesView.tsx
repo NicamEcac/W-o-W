@@ -15,6 +15,7 @@ import { MatchDetailsModal } from '@/components/tournament/MatchDetailsModal';
 import { CreateMatchModal } from '@/components/tournament/CreateMatchModal';
 import { useTournamentData } from '@/lib/tournament/store';
 import { useAdminStore } from '@/lib/admin/adminStore';
+import { saveBracketScore } from '@/lib/admin/bracketResult';
 import { useDoubleEliminationBracket } from '@/lib/tournament/bracketStore';
 import { BracketMatchCard } from '@/components/brackets/BracketMatchCard';
 import { GrandFinalCard } from '@/components/brackets/GrandFinalCard';
@@ -735,13 +736,12 @@ export const MatchesView: React.FC = () => {
             }}
             match={selectedBracketMatch}
             onSaveResult={(matchId, scoreA, scoreB, status, isWalkover, walkoverWinnerId) => {
-              updateMatchScore(matchId, scoreA, scoreB, status, isWalkover, walkoverWinnerId);
-              saveMatchResult(matchId, scoreA, scoreB, isWalkover, walkoverWinnerId);
+              saveBracketScore({ updateMatchScore, saveMatchResult }, matchId, scoreA, scoreB, status, isWalkover, walkoverWinnerId);
               setIsScoreModalOpen(false);
               setSelectedBracketMatch(null);
             }}
             onSaveSchedule={(matchId, date, time) => {
-              updateMatchSchedule(matchId, date, time);
+              updateMatchSchedule(matchId, { date, time });
             }}
           />
         )}

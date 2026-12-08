@@ -272,7 +272,9 @@ export function resolveMatchResult(match: BracketMatch): {
 
   // Walkover
   if (match.status === 'WALKOVER' || match.isWalkover) {
-    const isTeamAWinner = match.walkoverWinnerId === match.teamA.teamId || match.scoreA > match.scoreB;
+    const isTeamAWinner = match.walkoverWinnerId
+      ? match.walkoverWinnerId === match.teamA.teamId
+      : match.scoreA > match.scoreB;
     const winner = isTeamAWinner ? { ...match.teamA, isWinner: true, isEliminated: false } : { ...match.teamB, isWinner: true, isEliminated: false };
     const loser = isTeamAWinner ? { ...match.teamB, isWinner: false, isEliminated: true } : { ...match.teamA, isWinner: false, isEliminated: true };
     return { winner, loser, isComplete: true };

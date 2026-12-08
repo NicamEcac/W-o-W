@@ -5,7 +5,7 @@
  */
 
 import { EmailLogEntry, EmailStatus } from '@/types/admin';
-import { safeSetItem, safeGetItem } from '@/lib/storage/quotaManager';
+import { safeSetItem, safeGetItem, safeRemoveItem } from '@/lib/storage/quotaManager';
 
 import { OFFICIAL_SENDER_EMAIL } from './templates';
 import { getAdminToken } from '@/lib/sync';
@@ -302,7 +302,7 @@ export async function dispatchEmailNotification(payload: {
           dispatchStatus = (json && (json.status as EmailStatus)) || 'SENT';
           // Clear quota cooldown on successful dispatch
           if (typeof window !== 'undefined') {
-            localStorage.removeItem('wow_email_quota_exceeded_until');
+            safeRemoveItem('wow_email_quota_exceeded_until');
           }
         }
       } else {
@@ -466,7 +466,7 @@ export async function testTournamentEmailService(): Promise<{
 }> {
   // Clear any existing cooldown for explicit test
   if (typeof window !== 'undefined') {
-    localStorage.removeItem('wow_email_quota_exceeded_until');
+    safeRemoveItem('wow_email_quota_exceeded_until');
   }
 
   const scriptUrl =

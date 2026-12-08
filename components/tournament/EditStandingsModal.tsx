@@ -24,6 +24,7 @@ import {
   Flame,
 } from 'lucide-react';
 import { useTournamentData } from '@/lib/tournament/store';
+import { safeRemoveItem } from '@/lib/storage/quotaManager';
 import { useAdminStore } from '@/lib/admin/adminStore';
 import { cn } from '@/lib/utils';
 
@@ -118,7 +119,7 @@ export const EditStandingsModal: React.FC<EditStandingsModalProps> = ({
 
   const handleResetAll = () => {
     try {
-      localStorage.removeItem('wow_standings_overrides_v1');
+      safeRemoveItem('wow_standings_overrides_v1');
       window.dispatchEvent(new CustomEvent('wow_standings_updated'));
       window.dispatchEvent(new CustomEvent('wow_admin_state_changed'));
       window.dispatchEvent(new Event('storage'));

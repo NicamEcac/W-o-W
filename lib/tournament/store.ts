@@ -14,9 +14,10 @@ import {
   TournamentTeamRef,
   OverallTournamentStanding,
 } from './scoring';
-import { safeSetItem, safeGetItem } from '@/lib/storage/quotaManager';
+import { safeSetItem, safeGetItem, safeRemoveItem } from '@/lib/storage/quotaManager';
 import { createDefaultBracketMatches, INITIAL_FINAL_FOUR_SEEDS } from './bracketEngine';
 import { saveStoredBracketMatches } from './bracketStore';
+import { getPublishedStatus } from './results';
 
 const LOCAL_STORAGE_MATCHES_KEY = 'wow_tournament_matches_v1';
 const metaEnv = (import.meta as unknown as { env?: Record<string, string> }).env;
@@ -146,6 +147,8 @@ export function getStoredMatches(): TournamentMatch[] {
           (m.teamB?.name ? logoMap.get(m.teamB.name.toLowerCase().trim()) : undefined);
         return {
           ...m,
+          // Older saves left republished matches marked as drafts, which hid them from the homepage
+          status: m.isPublished ? getPublishedStatus(m) : m.status,
           teamA: { ...m.teamA, logoUrl: logoA },
           teamB: { ...m.teamB, logoUrl: logoB },
         };
@@ -250,11 +253,11 @@ export function resetToInitialMatches(): TournamentMatch[] {
         safeSetItem('wow_tournament_settings_v1', JSON.stringify(parsed));
       }
 
-      localStorage.removeItem('wow_double_elim_seeds_v2');
-      localStorage.removeItem('wow_standings_overrides_v1');
-      localStorage.removeItem('wow_standings_manual_overrides');
-      localStorage.removeItem('wow_contenders_for_finals');
-      localStorage.removeItem('wow_tiebreak_resolutions');
+      safeRemoveItem('wow_double_elim_seeds_v2');
+      safeRemoveItem('wow_standings_overrides_v1');
+      safeRemoveItem('wow_standings_manual_overrides');
+      safeRemoveItem('wow_contenders_for_finals');
+      safeRemoveItem('wow_tiebreak_resolutions');
     } catch (e) {
       console.warn('Error clearing groups and contenders on reset matches:', e);
     }

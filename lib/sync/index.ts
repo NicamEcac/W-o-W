@@ -12,6 +12,7 @@
 
 import { safeGetItem, safeSetItem, safeRemoveItem } from '@/lib/storage/quotaManager';
 import { DUMMY_TEAMS_15 } from '@/lib/tournament/dummyTeams';
+import { showToast } from '@/lib/toast';
 
 export const SYNC_KEYS = [
   'wow_registered_teams',
@@ -248,6 +249,8 @@ function applyRemote(resp: StateResponse, overwrite: string[] = []): string[] {
 
 let busy = false;
 let lastError: string | null = null;
+/** True while an admin's change is waiting to be saved online */
+let saveFailed = false;
 
 export function getLastSyncError(): string | null {
   return lastError;
@@ -313,6 +316,8 @@ export async function pushChanges(): Promise<void> {
       meta.version = resp.version;
       meta.keyVersions = { ...(resp.keyVersions || meta.keyVersions) };
       saveMeta();
+      if (saveFailed) showToast('success', 'Back online: your changes are now saved.');
+      saveFailed = false;
       window.dispatchEvent(new CustomEvent('wow_sync_saved', { detail: { keys, version: resp.version } }));
       return;
     }
@@ -344,6 +349,10 @@ export async function pushChanges(): Promise<void> {
   } catch (err) {
     lastError = err instanceof Error ? err.message : String(err);
     console.warn('[Sync] Could not save changes (will retry):', lastError);
+    if (!saveFailed) {
+      showToast('error', 'Your last change is only on this device: the online save failed. Keep this page open, it retries automatically.');
+    }
+    saveFailed = true;
   } finally {
     busy = false;
   }
